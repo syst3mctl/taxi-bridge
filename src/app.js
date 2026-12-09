@@ -58,7 +58,10 @@ export function createApp({ handlers, bridgeApiKey, log = console }) {
     } catch (err) {
       if (err instanceof ToolError) {
         log.info?.(`[bridge] ${url.pathname} ${err.code}`);
-        return send(res, err.status, { ok: false, error: err.code, message: err.message });
+        // Business outcomes ("address not found", "no active trip") go back as
+        // HTTP 200 with ok:false, so the voice agent reads the message instead
+        // of treating the call as a broken tool. The original status is kept.
+        return send(res, 200, { ok: false, error: err.code, status: err.status, message: err.message });
       }
       log.error?.(`[bridge] ${url.pathname} failed: ${err.message}`);
       return send(res, 502, {

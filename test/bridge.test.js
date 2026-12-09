@@ -80,7 +80,7 @@ test("quote returns price and route", async () => {
 test("imprecise or unknown address asks the caller again", async () => {
   await withServer(fakeFirebase(), async (post) => {
     let r = await post("/tools/quote", { pickup_address: "Brooklyn", dropoff_address: "JFK" });
-    assert.equal(r.status, 422);
+    assert.equal(r.body.status, 422);
     assert.equal(r.body.error, "address_not_precise");
     r = await post("/tools/quote", { pickup_address: "nowhere", dropoff_address: "JFK" });
     assert.equal(r.body.error, "address_not_found");
@@ -140,7 +140,7 @@ test("status by trip id needs the same phone", async () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.status, "searching");
     r = await post("/tools/trip-status", { trip_id: "t1", customer_phone: "2125550111" });
-    assert.equal(r.status, 403);
+    assert.equal(r.body.status, 403);
   });
 });
 
@@ -151,7 +151,7 @@ test("cancel works before pickup, refused once riding", async () => {
     assert.equal(r.status, 200);
     assert.equal(fb.calls.find((x) => x.name === "adminCancelTrip").data.tripId, "t1");
     r = await post("/tools/cancel-trip", { trip_id: "t2", customer_phone: "2125550100" });
-    assert.equal(r.status, 409);
+    assert.equal(r.body.status, 409);
   });
 });
 
