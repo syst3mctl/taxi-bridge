@@ -12,7 +12,7 @@ Dashboard: https://taxi-call-center-master-aicaller.usectl.com
 
 ## 2. Tools (Tools page → Create Tool → HTTP API)
 
-For every tool: Method `POST`, Timeout `15000`, Authentication: header
+For every tool: Method `POST`, Timeout `30000` (creating a trip takes up to ~15 s), Authentication: header
 `X-Bridge-Key` = the bridge's `BRIDGE_API_KEY`. Endpoint = bridge URL + path.
 
 | Tool name | Path | Description for the LLM | Parameters | Custom message |

@@ -100,13 +100,13 @@ export function createHandlers({ firebase, geocode }) {
     const dropoff = await resolveAddress("drop-off", str(body.dropoff_address));
     const when = parseWhen(body.pickup_time);
     const r = await route(pickup, dropoff, when);
-    const fare = Number(r.fare_amount ?? 0);
+    const fare = Math.round(Number(r.fare_amount ?? 0) * 100) / 100;
     return {
       pickup_address: pickup.address,
       dropoff_address: dropoff.address,
       fare_amount: fare,
-      toll_amount: Number(r.toll_amount ?? 0),
-      distance_miles: Number(r.total_distance_miles ?? 0),
+      toll_amount: Math.round(Number(r.toll_amount ?? 0) * 100) / 100,
+      distance_miles: Math.round(Number(r.total_distance_miles ?? 0) * 10) / 10,
       duration_minutes: Number(r.total_duration_minutes ?? 0),
       message: `From ${pickup.address} to ${dropoff.address}: about ${Math.round(r.total_duration_minutes)} minutes, ${Number(r.total_distance_miles).toFixed(1)} miles, fare $${fare.toFixed(2)}${r.has_tolls ? " plus tolls" : ""}.`,
     };
@@ -156,7 +156,7 @@ export function createHandlers({ firebase, geocode }) {
     return {
       trip_id: result.tripId,
       status: result.status,
-      fare_amount: r ? Number(r.fare_amount ?? 0) : null,
+      fare_amount: r ? Math.round(Number(r.fare_amount ?? 0) * 100) / 100 : null,
       message: when
         ? `The ride is booked for ${when}. A dispatcher will assign a driver.`
         : "The ride is created. A dispatcher will assign a driver shortly.",
