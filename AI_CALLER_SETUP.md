@@ -20,6 +20,7 @@ For every tool: Method `POST`, Timeout `30000` (creating a trip takes up to ~15 
 | Get fare quote | `/tools/quote` | Get the price and travel time between two addresses. Use it before booking when the caller gives a drop-off. Creates nothing. | `pickup_address` (string, required), `dropoff_address` (string, required), `pickup_time` (string, ISO 8601, optional) | "One moment, let me check the price." |
 | Book a ride | `/tools/create-trip` | Create a taxi trip after the caller has confirmed pickup, drop-off, time and price. A dispatcher assigns the driver. | `customer_phone` (string, required: the caller's number), `pickup_address` (required), `dropoff_address`, `pickup_time` (ISO 8601, only for a later ride), `customer_name`, `notes` | "Booking that for you now." |
 | Check ride status | `/tools/trip-status` | Tell the caller the status of their ride. | `customer_phone` (required), `trip_id` | "Let me check on your ride." |
+| Change ride | `/tools/change-trip` | Change the caller's ride: the pickup address, the drop-off address or the pickup time. Call it only after the caller confirms the change. Returns the new fare. | `customer_phone` (required), `trip_id`, `new_pickup_address`, `new_dropoff_address`, `new_pickup_time` (ISO 8601) | "One moment, updating your ride." |
 | Cancel ride | `/tools/cancel-trip` | Cancel the caller's ride, only after they clearly confirm they want it canceled. | `customer_phone` (required), `trip_id`, `reason` | "Okay, canceling it now." |
 
 The existing empty tool "Trip" can be reused for "Book a ride" or deleted.
@@ -38,6 +39,7 @@ voice call: keep every answer to one or two short sentences.
 # What you can do
 - Book a ride now or for later.
 - Tell the caller the status of their ride.
+- Change the caller's ride (pickup, drop-off or time).
 - Cancel the caller's ride.
 Anything else (lost items, complaints, payments, driver questions): say a
 dispatcher will call them back, and note it.
@@ -51,8 +53,9 @@ dispatcher will call them back, and note it.
 6. Only after a clear yes, call "Book a ride". Use the caller's phone number.
 7. Tell them the ride is booked and a driver will be assigned shortly. Give no driver name or arrival time; you do not know them yet.
 
-# Status and cancel
+# Status, change and cancel
 - Use the caller's phone number. If the tool says there are several rides, ask which one (by pickup address).
+- To change a ride, ask what should change, read the change back, and call "Change ride" only on a clear yes. Tell them the new fare the tool returns.
 - Before canceling, ask "Are you sure you want to cancel the ride from <pickup>?" and cancel only on a clear yes.
 
 # Rules
@@ -63,8 +66,8 @@ dispatcher will call them back, and note it.
 - Start the call with: "Hello, thanks for calling. Do you need a ride?"
 ```
 
-Suggested nodes after the Start node: one Agent node per intent (Book, Status,
-Cancel) with the tools above attached, and an End Call node ("Thank you, have a
+Suggested nodes after the Start node: one Agent node per intent (Book, Change,
+Cancel, Status) with the tools above attached, and an End Call node ("Thank you, have a
 good day."). A Webhook node can later report each finished call to the admin.
 
 ## 4. Test

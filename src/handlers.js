@@ -15,6 +15,10 @@ const AI_CANCELABLE = new Set([
   "driver_found", "en_route_to_pickup", "arrived_at_pickup",
 ]);
 
+// The pickup may move only while no driver has accepted; the drop-off and the
+// time may change any time before the passenger is in the car.
+const AI_PICKUP_CHANGEABLE = new Set(["scheduled", "pending", "searching", "driver_assigned"]);
+
 const STATUS_TEXT = {
   scheduled: "booked for later",
   pending: "waiting for a driver",
@@ -47,6 +51,21 @@ function requestIdFor(action, body) {
   if (!body.call_id) return randomUUID();
   const h = createHash("sha256").update(`${action}:${JSON.stringify(body)}`).digest("hex");
   return `aic-${h.slice(0, 32)}`;
+}
+
+function stopOf(s) {
+  const lat = Number(s?.lat ?? s?.location?.latitude);
+  const lng = Number(s?.lng ?? s?.location?.longitude);
+  if (!s?.address || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { address: s.address, location: { latitude: lat, longitude: lng } };
+}
+
+// The trip's current route, pickup first. After an edit the server keeps the
+// canonical stops in stop_progress (pickup/drops are the values at creation).
+function routeStops(trip) {
+  const sp = trip.stop_progress?.destinations;
+  const raw = sp ? Object.values(sp) : [trip.pickup, ...(Array.isArray(trip.drops) ? trip.drops : [])];
+  return raw.filter(Boolean).map(stopOf);
 }
 
 function str(v) {
@@ -165,11 +184,12 @@ export function createHandlers({ firebase, geocode }) {
 
   function describe(tripId, trip, live) {
     const status = String(live ? trip.status : trip.final_status ?? trip.status ?? "unknown");
+    const stops = routeStops(trip);
     return {
       trip_id: tripId,
       status,
-      pickup_address: trip.pickup?.address ?? null,
-      dropoff_address: Array.isArray(trip.drops) && trip.drops.length ? trip.drops[trip.drops.length - 1].address : null,
+      pickup_address: stops[0]?.address ?? trip.pickup?.address ?? null,
+      dropoff_address: stops.length > 1 ? stops[stops.length - 1]?.address ?? null : null,
       scheduled_for: trip.scheduled_date ?? null,
       has_driver: !!trip.driver_id,
       message: `The trip is ${STATUS_TEXT[status] ?? status}.`,
@@ -227,5 +247,83 @@ export function createHandlers({ firebase, geocode }) {
     return { trip_id: t.tripId, status: "canceled", message: "The trip is canceled." };
   }
 
-  return { quote, createTrip, tripStatus, cancelTrip };
+  // POST /tools/change-trip
+  // { customer_phone, trip_id?, new_pickup_address?, new_dropoff_address?, new_pickup_time?, call_id? }
+  // Uses adminEditTrip; the server recomputes route and fare itself.
+  async function changeTrip(body) {
+    const newPickupText = str(body.new_pickup_address);
+    const newDropoffText = str(body.new_dropoff_address);
+    const newTimeText = str(body.new_pickup_time);
+    if (!newPickupText && !newDropoffText && !newTimeText) {
+      throw new ToolError(400, "nothing_to_change", "Ask the caller what to change: the pickup address, the drop-off address or the pickup time.");
+    }
+    const t = await loadOwnedTrip(body);
+    if (t.many) {
+      return { trips: t.many, message: `There are ${t.many.length} active trips under this number. Ask which one to change, then call again with its trip_id.` };
+    }
+    const status = String(t.trip.status);
+    if (!t.live || !AI_CANCELABLE.has(status)) {
+      throw new ToolError(409, "not_changeable", `This trip is ${STATUS_TEXT[status] ?? status} and cannot be changed by phone. Offer to connect the caller to a dispatcher.`);
+    }
+    if (newPickupText && !AI_PICKUP_CHANGEABLE.has(status)) {
+      throw new ToolError(409, "pickup_locked", "A driver has already accepted this trip, so the pickup address cannot be changed by phone. Offer to connect the caller to a dispatcher.");
+    }
+    const when = newTimeText ? parseWhen(newTimeText) : null;
+    if (when && status !== "scheduled") {
+      throw new ToolError(409, "time_locked", "This ride was booked for now, not for a later time, so its time cannot be moved. If the caller wants a later ride, offer to cancel this one and book a new one.");
+    }
+
+    const edits = {};
+    const current = routeStops(t.trip);
+    let pickupAddress = current[0]?.address ?? null;
+    let dropoffAddress = current.length > 1 ? current[current.length - 1]?.address ?? null : null;
+    if (newPickupText || newDropoffText) {
+      const pickup = newPickupText ? await resolveAddress("pickup", newPickupText) : null;
+      const dropoff = newDropoffText ? await resolveAddress("drop-off", newDropoffText) : null;
+      const stops = [...current];
+      if (pickup) stops[0] = { address: pickup.address, location: { latitude: pickup.lat, longitude: pickup.lng } };
+      if (dropoff) {
+        const d = { address: dropoff.address, location: { latitude: dropoff.lat, longitude: dropoff.lng } };
+        if (stops.length < 2) stops.push(d);
+        else stops[stops.length - 1] = d;
+      }
+      if (stops.length < 2) {
+        throw new ToolError(409, "no_dropoff", "This trip has no drop-off yet. Ask the caller where they are going, then change the drop-off address.");
+      }
+      if (stops.some((s) => !s)) {
+        throw new ToolError(409, "stops_unreadable", "This trip's stops could not be read. Offer to connect the caller to a dispatcher.");
+      }
+      edits.destinations = stops;
+      pickupAddress = stops[0].address;
+      dropoffAddress = stops[stops.length - 1].address;
+    }
+    if (when) edits.scheduledDate = when;
+
+    const result = await firebase.callFunction("adminEditTrip", {
+      requestId: requestIdFor("change", body),
+      tripId: t.tripId,
+      edits,
+      // Refused if a dispatcher changed the stops since we read them.
+      ...(edits.destinations && { expectedStopRevision: Number(t.trip.stop_progress?.revision ?? 0) }),
+    });
+    const after = await firebase.readTrip(t.tripId);
+    const rawFare = Number(after?.trip?.fare_amount);
+    const fare = Number.isFinite(rawFare) ? Math.round(rawFare * 100) / 100 : null;
+
+    const parts = [];
+    if (edits.destinations) parts.push(`pickup ${pickupAddress}, drop-off ${dropoffAddress}`);
+    if (when) parts.push(`pickup time ${when}`);
+    return {
+      trip_id: t.tripId,
+      status: result?.status ?? status,
+      pickup_address: pickupAddress,
+      dropoff_address: dropoffAddress,
+      scheduled_for: when ?? t.trip.scheduled_date ?? null,
+      fare_amount: fare,
+      updated_fields: result?.updatedFields ?? [],
+      message: `The trip is updated: ${parts.join("; ")}.${edits.destinations && fare !== null ? ` The new fare is $${fare.toFixed(2)}.` : ""}`,
+    };
+  }
+
+  return { quote, createTrip, tripStatus, cancelTrip, changeTrip };
 }

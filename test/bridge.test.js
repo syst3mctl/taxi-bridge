@@ -9,7 +9,7 @@ const KEY = "test-key";
 function fakeFirebase() {
   const calls = [];
   const trips = {
-    t1: { status: "searching", client_phone_e164: "+12125550100", pickup: { address: "A" }, drops: [{ address: "B" }] },
+    t1: { status: "searching", client_phone_e164: "+12125550100", pickup: { address: "A", lat: 40.1, lng: -73.1 }, drops: [{ address: "B", lat: 40.2, lng: -73.2 }], fare_amount: 30.123 },
     t2: { status: "in_progress", client_phone_e164: "+12125550100", pickup: { address: "A" }, drops: [] },
   };
   return {
@@ -22,6 +22,7 @@ function fakeFirebase() {
       }
       if (name === "adminCreateTrip") return { tripId: "new1", status: data.scheduledFor ? "scheduled" : "searching", createdAt: 1 };
       if (name === "adminCancelTrip") return { success: true };
+      if (name === "adminEditTrip") return { tripId: data.tripId, updatedFields: Object.keys(data.edits), status: trips[data.tripId].status };
       throw new Error("unexpected " + name);
     },
     async readTrip(id) {
@@ -160,5 +161,67 @@ test("cancel by phone with several active trips asks which one", async () => {
     const r = await post("/tools/cancel-trip", { customer_phone: "2125550100" });
     assert.equal(r.status, 200);
     assert.equal(r.body.trips.length, 2);
+  });
+});
+
+test("change-trip moves the drop-off and keeps the pickup", async () => {
+  const fb = fakeFirebase();
+  await withServer(fb, async (post) => {
+    const r = await post("/tools/change-trip", { customer_phone: "212-555-0100", trip_id: "t1", new_dropoff_address: "JFK" });
+    assert.equal(r.body.ok, true);
+    const edit = fb.calls.find((c) => c.name === "adminEditTrip");
+    assert.deepEqual(edit.data.edits.destinations, [
+      { address: "A", location: { latitude: 40.1, longitude: -73.1 } },
+      { address: "JFK, New York, NY", location: { latitude: 40.7, longitude: -74 } },
+    ]);
+    assert.equal(edit.data.edits.scheduledDate, undefined);
+    assert.equal(r.body.fare_amount, 30.12);
+  });
+});
+
+test("change-trip refuses wrong phone, riding trips and moving an ASAP ride's time", async () => {
+  const fb = fakeFirebase();
+  await withServer(fb, async (post) => {
+    let r = await post("/tools/change-trip", { customer_phone: "2125550199", trip_id: "t1", new_dropoff_address: "JFK" });
+    assert.equal(r.body.error, "not_your_trip");
+    r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t2", new_dropoff_address: "JFK" });
+    assert.equal(r.body.error, "not_changeable");
+    r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_time: new Date(Date.now() + 3600e3).toISOString() });
+    assert.equal(r.body.error, "time_locked");
+    r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1" });
+    assert.equal(r.body.error, "nothing_to_change");
+    fb.trips.t1.status = "en_route_to_pickup";
+    r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_address: "Times Square" });
+    assert.equal(r.body.error, "pickup_locked");
+    assert.equal(fb.calls.filter((c) => c.name === "adminEditTrip").length, 0);
+  });
+});
+
+test("change-trip moves a scheduled ride's time", async () => {
+  const fb = fakeFirebase();
+  fb.trips.t1.status = "scheduled";
+  const when = new Date(Date.now() + 7200e3).toISOString();
+  await withServer(fb, async (post) => {
+    const r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_time: when });
+    assert.equal(r.body.ok, true);
+    const edit = fb.calls.find((c) => c.name === "adminEditTrip");
+    assert.deepEqual(edit.data.edits, { scheduledDate: when });
+  });
+});
+
+test("change-trip and status read the edited route from stop_progress", async () => {
+  const fb = fakeFirebase();
+  fb.trips.t1.stop_progress = { revision: 3, destinations: [
+    { address: "A", location: { latitude: 40.1, longitude: -73.1 } },
+    { address: "C", location: { latitude: 40.3, longitude: -73.3 } },
+  ] };
+  await withServer(fb, async (post) => {
+    let r = await post("/tools/trip-status", { customer_phone: "2125550100", trip_id: "t1" });
+    assert.equal(r.body.dropoff_address, "C");
+    r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_address: "Times Square" });
+    const edit = fb.calls.find((c) => c.name === "adminEditTrip");
+    assert.equal(edit.data.expectedStopRevision, 3);
+    assert.equal(edit.data.edits.destinations[1].address, "C");
+    assert.equal(r.body.pickup_address, "Times Square, New York, NY");
   });
 });

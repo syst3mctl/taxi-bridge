@@ -16,13 +16,15 @@ caller ─► telephony ─► AI Caller (STT, LLM, ElevenLabs voice)
 
 ## Rules it keeps
 
-- It never writes a trip status itself. Creating and canceling go through
-  `adminCreateTrip` / `adminCancelTrip` (SYSTEM_MAP: only the server changes a status).
+- It never writes a trip status itself. Creating, changing and canceling go through
+  `adminCreateTrip` / `adminEditTrip` / `adminCancelTrip` (SYSTEM_MAP: only the server changes a status).
 - **No driver is assigned.** A trip is created as `searching` (or `scheduled`
   with a pickup time) and the dispatcher assigns it, as today.
 - Price comes from `getCalculatedRoute`, the same call the admin "Add trip" dialog uses.
-- A caller can see or cancel only trips booked under their own phone number,
-  and only before the passenger is picked up.
+- A caller can see, change or cancel only trips booked under their own phone
+  number, and only before the passenger is picked up. The pickup address can
+  move only until a driver accepts; the time can move only on a ride booked
+  for later. On a stop change the server recomputes route and fare.
 - Every trip gets the note "Booked by AI phone agent." so the dispatcher can see it.
 
 ## Endpoints
@@ -34,6 +36,7 @@ All `POST`, JSON body, header `X-Bridge-Key: <BRIDGE_API_KEY>`.
 | `/tools/quote` | `pickup_address`, `dropoff_address`, `pickup_time?` | Price, miles, minutes. Creates nothing. |
 | `/tools/create-trip` | `customer_phone`, `pickup_address`, `dropoff_address?`, `pickup_time?` (ISO 8601), `customer_name?`, `notes?`, `call_id?` | Creates the trip, no driver. |
 | `/tools/trip-status` | `customer_phone`, `trip_id?` | Status of the caller's trip. |
+| `/tools/change-trip` | `customer_phone`, `trip_id?`, `new_pickup_address?`, `new_dropoff_address?`, `new_pickup_time?` (ISO 8601), `call_id?` | Changes the caller's trip; returns the new fare. |
 | `/tools/cancel-trip` | `customer_phone`, `trip_id?`, `reason?`, `call_id?` | Cancels the caller's trip. |
 | `GET /healthz` | | Liveness. |
 

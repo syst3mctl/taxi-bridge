@@ -36,6 +36,7 @@ export function createApp({ handlers, bridgeApiKey, log = console }) {
     "/tools/create-trip": handlers.createTrip,
     "/tools/trip-status": handlers.tripStatus,
     "/tools/cancel-trip": handlers.cancelTrip,
+    "/tools/change-trip": handlers.changeTrip,
   };
 
   return http.createServer(async (req, res) => {
