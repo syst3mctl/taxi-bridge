@@ -142,7 +142,7 @@ export function createHandlers({ firebase, geocode }) {
       clientPhoneNumber: phone,
       ...(when && { scheduledFor: when }),
       ...(r && {
-        fareAmount: Number(r.fare_amount ?? 0),
+        fareAmount: Math.round(Number(r.fare_amount ?? 0) * 100) / 100,
         hasTolls: !!r.has_tolls,
         tollAmount: Number(r.toll_amount ?? 0),
         isFixedPrice: !!r.is_fixed_price,
