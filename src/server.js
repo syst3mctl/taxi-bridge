@@ -10,6 +10,7 @@ assertConfig(cfg);
 const handlers = createHandlers({
   firebase: createFirebase(cfg),
   geocode: createGeocoder(cfg),
+  timeZone: cfg.serviceTimezone,
 });
 
 createApp({ handlers, bridgeApiKey: cfg.bridgeApiKey }).listen(cfg.port, () => {

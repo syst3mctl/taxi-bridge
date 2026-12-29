@@ -18,13 +18,18 @@ caller ─► telephony ─► AI Caller (STT, LLM, ElevenLabs voice)
 
 - It never writes a trip status itself. Creating, changing and canceling go through
   `adminCreateTrip` / `adminEditTrip` / `adminCancelTrip` (SYSTEM_MAP: only the server changes a status).
-- **No driver is assigned.** A trip is created as `searching` (or `scheduled`
-  with a pickup time) and the dispatcher assigns it, as today.
+- **The bridge never picks a driver.** A ride for now is created as `searching`:
+  the server offers it to drivers when auto dispatch is on, otherwise the
+  dispatcher assigns it. A ride for later is `scheduled` and the dispatcher
+  assigns it.
 - Price comes from `getCalculatedRoute`, the same call the admin "Add trip" dialog uses.
 - A caller can see, change or cancel only trips booked under their own phone
   number, and only before the passenger is picked up. The pickup address can
   move only until a driver accepts; the time can move only on a ride booked
   for later. On a stop change the server recomputes route and fare.
+- A repeated booking (same phone, route and pickup time; for a ride "now", within
+  10 minutes) returns the existing trip with `already_booked: true` instead of
+  creating a second one.
 - Every trip gets the note "Booked by AI phone agent." so the dispatcher can see it.
 
 ## Endpoints
@@ -34,9 +39,9 @@ All `POST`, JSON body, header `X-Bridge-Key: <BRIDGE_API_KEY>`.
 | Path | Body | Does |
 |---|---|---|
 | `/tools/quote` | `pickup_address`, `dropoff_address`, `pickup_time?` | Price, miles, minutes. Creates nothing. |
-| `/tools/create-trip` | `customer_phone`, `pickup_address`, `dropoff_address?`, `pickup_time?` (ISO 8601), `customer_name?`, `notes?`, `call_id?` | Creates the trip, no driver. |
+| `/tools/create-trip` | `customer_phone`, `pickup_address`, `dropoff_address?`, `pickup_time?` (local time, `YYYY-MM-DDTHH:MM`), `customer_name?`, `notes?`, `call_id?` | Creates the trip, no driver. |
 | `/tools/trip-status` | `customer_phone`, `trip_id?` | Status of the caller's trip. |
-| `/tools/change-trip` | `customer_phone`, `trip_id?`, `new_pickup_address?`, `new_dropoff_address?`, `new_pickup_time?` (ISO 8601), `call_id?` | Changes the caller's trip; returns the new fare. |
+| `/tools/change-trip` | `customer_phone`, `trip_id?`, `new_pickup_address?`, `new_dropoff_address?`, `new_pickup_time?` (local time, `YYYY-MM-DDTHH:MM`), `call_id?` | Changes the caller's trip; returns the new fare. |
 | `/tools/cancel-trip` | `customer_phone`, `trip_id?`, `reason?`, `call_id?` | Cancels the caller's trip. |
 | `GET /healthz` | | Liveness. |
 
@@ -53,6 +58,7 @@ the agent can act on it (e.g. ask for the address again).
 | `FIREBASE_DATABASE_URL` | | RTDB URL of that project. |
 | `FIREBASE_WEB_API_KEY` | | The project's Web API key (public, same as in the apps' config). |
 | `GOOGLE_MAPS_API_KEY` | yes | Key with the Geocoding API enabled. |
+| `SERVICE_TIMEZONE` | | Default `America/New_York`. Pickup times without an offset (or with `Z`) are read as local time here, and read back in it. |
 | `GEOCODE_REGION` | | Default `us`. |
 | `GEOCODE_BOUNDS` | | Optional `swLat,swLng|neLat,neLng` of the service area. |
 | `BOT_UID` | | Default `ai-caller-bot`. The Firebase Auth user the bridge signs in as (claim `role: admin`); created on first use. |
@@ -62,7 +68,7 @@ the agent can act on it (e.g. ask for the address again).
 
 ```
 npm install
-npm test          # 11 tests with a fake Firebase, no network
+npm test          # with a fake Firebase, no network
 npm start         # needs the variables above
 ```
 

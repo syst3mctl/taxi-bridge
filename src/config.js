@@ -34,6 +34,8 @@ export function loadConfig(env = process.env) {
     botUid: get("BOT_UID", "ai-caller-bot"),
     // Google Geocoding API key (address -> coordinates).
     googleMapsApiKey: get("GOOGLE_MAPS_API_KEY"),
+    // Pickup times are spoken and read in this timezone.
+    serviceTimezone: get("SERVICE_TIMEZONE", "America/New_York"),
     // Bias geocoding to the service area.
     geocodeRegion: get("GEOCODE_REGION", "us"),
     geocodeBounds: get("GEOCODE_BOUNDS", ""), // "swLat,swLng|neLat,neLng"

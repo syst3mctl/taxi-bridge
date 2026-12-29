@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHandlers } from "../src/handlers.js";
 import { createApp } from "../src/app.js";
 import { normalizePhoneE164 } from "../src/phone.js";
+import { parseLocalTime, speakTime } from "../src/time.js";
 
 const KEY = "test-key";
 
@@ -200,9 +201,10 @@ test("change-trip refuses wrong phone, riding trips and moving an ASAP ride's ti
 test("change-trip moves a scheduled ride's time", async () => {
   const fb = fakeFirebase();
   fb.trips.t1.status = "scheduled";
-  const when = new Date(Date.now() + 7200e3).toISOString();
+  const when = `${new Date(Date.now() + 7200e3).toISOString().slice(0, 19)}.000Z`; // whole seconds
+  const sent = when.replace("Z", "+00:00"); // a bare "Z" would be read as local time
   await withServer(fb, async (post) => {
-    const r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_time: when });
+    const r = await post("/tools/change-trip", { customer_phone: "2125550100", trip_id: "t1", new_pickup_time: sent });
     assert.equal(r.body.ok, true);
     const edit = fb.calls.find((c) => c.name === "adminEditTrip");
     assert.deepEqual(edit.data.edits, { scheduledDate: when });
@@ -223,5 +225,108 @@ test("change-trip and status read the edited route from stop_progress", async ()
     assert.equal(edit.data.expectedStopRevision, 3);
     assert.equal(edit.data.edits.destinations[1].address, "C");
     assert.equal(r.body.pickup_address, "Times Square, New York, NY");
+  });
+});
+
+const NY = "America/New_York";
+
+test("times without a timezone are New York time, in winter and summer", () => {
+  const iso = (t) => parseLocalTime(t, NY)?.toISOString() ?? null;
+  assert.equal(iso("2027-01-05T17:00:00"), "2027-01-05T22:00:00.000Z");
+  assert.equal(iso("2027-07-05T17:00"), "2027-07-05T21:00:00.000Z");
+  assert.equal(iso("2027-01-05T17:00:00Z"), "2027-01-05T22:00:00.000Z");
+  assert.equal(iso("2027-01-05T17:00:00-05:00"), "2027-01-05T22:00:00.000Z");
+  // Either side of the change on 14 March 2027.
+  assert.equal(iso("2027-03-14T01:30"), "2027-03-14T06:30:00.000Z");
+  assert.equal(iso("2027-03-14T03:30"), "2027-03-14T07:30:00.000Z");
+  assert.equal(iso("2027-02-30T10:00"), null);
+  assert.equal(iso("2027-01-05"), null);
+  assert.equal(iso("tomorrow"), null);
+  assert.equal(speakTime("2027-01-05T22:00:00.000Z", NY), "Tuesday, January 5 at 5:00 PM");
+});
+
+// A fake backend that keeps the trips it creates, as the real one does.
+function storingFirebase({ delay = 0 } = {}) {
+  const fb = fakeFirebase();
+  fb.trips = {};
+  const call = fb.callFunction;
+  fb.callFunction = async (name, data) => {
+    const out = await call(name, data);
+    if (name !== "adminCreateTrip") return out;
+    if (delay) await new Promise((r) => setTimeout(r, delay));
+    const tripId = `n${fb.calls.length}`;
+    fb.trips[tripId] = {
+      status: out.status, client_phone_e164: data.clientPhoneNumber, pickup: data.pickup, drops: data.drops,
+      scheduled_date: data.scheduledFor ?? null, created_at: Date.now(), fare_amount: data.fareAmount ?? 0,
+    };
+    return { ...out, tripId };
+  };
+  fb.findLiveTripsByPhone = async (phone) =>
+    Object.entries(fb.trips).filter(([, t]) => t.client_phone_e164 === phone).map(([tripId, trip]) => ({ tripId, trip }));
+  fb.created = () => fb.calls.filter((c) => c.name === "adminCreateTrip");
+  return fb;
+}
+
+test("a scheduled booking is stored and read back in New York time", async () => {
+  const fb = storingFirebase();
+  const year = new Date().getUTCFullYear() + 1;
+  await withServer(fb, async (post) => {
+    const r = await post("/tools/create-trip", { customer_phone: "2125550199", pickup_address: "5th Ave", pickup_time: `${year}-01-05T17:00:00` });
+    assert.equal(fb.created()[0].data.scheduledFor, `${year}-01-05T22:00:00.000Z`);
+    assert.match(r.body.message, /January 5 at 5:00 PM/);
+  });
+});
+
+test("a time in the past tells the agent the current date", async () => {
+  await withServer(fakeFirebase(), async (post) => {
+    const r = await post("/tools/quote", { pickup_address: "5th Ave", dropoff_address: "JFK", pickup_time: "2020-01-01T10:00" });
+    assert.equal(r.body.error, "time_in_past");
+    assert.ok(r.body.message.includes(`It is now ${speakTime(Date.now(), NY).split(" at ")[0]}`));
+  });
+});
+
+test("a repeated booking returns the first trip", async () => {
+  const fb = storingFirebase();
+  const body = { customer_phone: "2125550199", pickup_address: "5th Ave", dropoff_address: "JFK" };
+  await withServer(fb, async (post) => {
+    const a = await post("/tools/create-trip", body);
+    const b = await post("/tools/create-trip", { ...body, notes: "second try" });
+    assert.equal(fb.created().length, 1);
+    assert.match(a.body.message, /looking for a driver now/);
+    assert.equal(b.body.trip_id, a.body.trip_id);
+    assert.equal(b.body.already_booked, true);
+    const later = { ...body, pickup_time: `${new Date().getUTCFullYear() + 1}-01-05T17:00` };
+    const c = await post("/tools/create-trip", later);
+    const d = await post("/tools/create-trip", later);
+    assert.equal(fb.created().length, 2);
+    assert.equal(d.body.trip_id, c.body.trip_id);
+  });
+});
+
+test("the same booking sent twice at once creates one trip", async () => {
+  const fb = storingFirebase({ delay: 50 });
+  const body = { customer_phone: "2125550199", pickup_address: "5th Ave", dropoff_address: "JFK" };
+  await withServer(fb, async (post) => {
+    const [a, b] = await Promise.all([post("/tools/create-trip", body), post("/tools/create-trip", body)]);
+    assert.equal(fb.created().length, 1);
+    assert.equal(a.body.trip_id, b.body.trip_id);
+  });
+});
+
+test("a different ride, a canceled one and an old one do not block a new booking", async () => {
+  const fb = storingFirebase();
+  const body = { customer_phone: "2125550199", pickup_address: "5th Ave", dropoff_address: "JFK" };
+  await withServer(fb, async (post) => {
+    const { trip_id } = (await post("/tools/create-trip", body)).body;
+    await post("/tools/create-trip", { ...body, dropoff_address: "LGA" });
+    await post("/tools/create-trip", { ...body, customer_phone: "2125550198" });
+    await post("/tools/create-trip", { ...body, pickup_time: `${new Date().getUTCFullYear() + 1}-01-05T17:00` });
+    assert.equal(fb.created().length, 4);
+    fb.trips[trip_id].status = "canceled";
+    const again = await post("/tools/create-trip", body);
+    assert.equal(fb.created().length, 5);
+    fb.trips[again.body.trip_id].created_at = Date.now() - 11 * 60 * 1000;
+    await post("/tools/create-trip", body);
+    assert.equal(fb.created().length, 6);
   });
 });
