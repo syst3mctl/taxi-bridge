@@ -3,8 +3,9 @@
 // Writes go ONLY through the existing Cloud Functions callables
 // (getCalculatedRoute, adminCreateTrip, adminCancelTrip), the same ones the
 // admin panel uses: SYSTEM_MAP rule "only the server changes a trip status".
-// The Admin SDK is used for two things only: minting a sign-in token for the
-// bot account, and reading a trip's status.
+// The Admin SDK is used for three things only: minting a sign-in token for the
+// bot account, reading a trip's status, and keeping text conversations under
+// ai_sms_sessions (no RTDB rule opens that node, so no client can read it).
 
 import { initializeApp, cert } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
@@ -94,5 +95,25 @@ export function createFirebase(cfg, { fetchImpl = fetch } = {}) {
     return out;
   }
 
-  return { callFunction, readTrip, findLiveTripsByPhone };
+  const sessions = rtdb.ref("ai_sms_sessions");
+  const smsSessions = {
+    async get(phone) {
+      const raw = (await sessions.child(phone).once("value")).val();
+      return raw ? JSON.parse(raw.data) : null;
+    },
+    // Stored as one JSON string: RTDB drops empty arrays and nulls.
+    async set(phone, session) {
+      await sessions.child(phone).set({ updatedAt: session.updatedAt, data: JSON.stringify(session) });
+    },
+    async deleteOlderThan(ms) {
+      const snap = await sessions.orderByChild("updatedAt").endAt(ms).once("value");
+      const gone = {};
+      snap.forEach((c) => { gone[c.key] = null; });
+      const n = Object.keys(gone).length;
+      if (n) await sessions.update(gone);
+      return n;
+    },
+  };
+
+  return { callFunction, readTrip, findLiveTripsByPhone, smsSessions };
 }

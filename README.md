@@ -30,7 +30,7 @@ caller ─► telephony ─► AI Caller (STT, LLM, ElevenLabs voice)
 - A repeated booking (same phone, route and pickup time; for a ride "now", within
   10 minutes) returns the existing trip with `already_booked: true` instead of
   creating a second one.
-- Every trip gets the note "Booked by AI phone agent." so the dispatcher can see it.
+- Every trip gets the note "Booked by AI phone agent." ("AI text agent" for texts) so the dispatcher can see it.
 
 ## Endpoints
 
@@ -63,6 +63,57 @@ the agent can act on it (e.g. ask for the address again).
 | `GEOCODE_BOUNDS` | | Optional `swLat,swLng|neLat,neLng` of the service area. |
 | `BOT_UID` | | Default `ai-caller-bot`. The Firebase Auth user the bridge signs in as (claim `role: admin`); created on first use. |
 | `FUNCTIONS_BASE_URL` | | Default `https://us-central1-<project>.cloudfunctions.net`. |
+
+## Text messages
+
+Customers text the taxi number and the AI answers. The bridge holds this
+conversation itself; AI Caller handles only phone calls. It is **off until the
+variables below are set**, and a missing one never affects the phone tools.
+
+```
+customer ─► Twilio ─► POST /sms/twilio ─► LLM (usectl ai addon) + the same booking handlers ─► reply through Twilio
+```
+
+- **Nothing happens without a "yes".** The model only collects details. The
+  bridge checks them (`dry_run`), sends the exact offer with the price, and
+  carries it out only after the customer agrees to that offer. Offers and
+  results are written by code, not by the model.
+- Book, change, cancel, status and other are separate flows with separate prompts (`src/sms/prompts.js`).
+- The phone number is the one the text came from, so customers reach only their own rides.
+- Texts are kept in the Realtime Database under `ai_sms_sessions` for about 24 hours,
+  then deleted. No client rule opens that node; do not add one.
+- STOP and HELP are answered by Twilio. `CANCEL` on its own is an opt-out word
+  too, so the bridge never sees it as "cancel my ride" and could not reply.
+- At most 40 texts an hour from one phone get an answer.
+- Run one pod only: the order of texts is kept in memory.
+
+| Name | Secret | Value |
+|---|---|---|
+| `AI_BASE_URL` | | `https://agent.usectl.com/v1` |
+| `AI_API_KEY` | yes | Key of the usectl ai addon. |
+| `AI_MODEL` | | Default `qwen3-14b`. |
+| `TWILIO_ACCOUNT_SID` | | Account SID. |
+| `TWILIO_AUTH_TOKEN` | yes | Checks incoming texts and sends replies. |
+| `SMS_WEBHOOK_URL` | | Exactly the address entered in Twilio, e.g. `https://taxi-bridge.usectl.com/sms/twilio`. |
+| `SMS_ALLOWED_PREFIXES` | | Default `+1`. Comma-separated. |
+| `SMS_HELP_PHONE`, `SMS_BRAND` | | Default `(845) 843-5555`, `My Driver`. |
+
+**Test without Twilio.** With only the two `AI_*` variables set, the bridge key opens a
+simulator. It uses the real model and **creates real trips** in the configured project:
+
+```
+POST /sms/simulate   { "from": "+18455550142", "text": "taxi to JFK", "reset": true }
+```
+
+**Turning it on in Twilio** (after the A2P campaign is approved):
+
+1. Set the number's (or its Messaging Service's) incoming message webhook to `SMS_WEBHOOK_URL`, HTTP POST.
+2. In the Messaging Service's Advanced Opt-Out, set the opt-out reply to say the
+   ride is not canceled, e.g. "You will get no more texts from My Driver. This does
+   NOT cancel a ride. To cancel one, call (845) 843-5555, or reply START and then
+   text: cancel my ride."
+3. There, remove `YES` from the opt-in keywords, or Twilio may add its own reply
+   when a customer answers our question with "yes".
 
 ## Run and test
 
