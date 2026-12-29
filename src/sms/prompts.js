@@ -1,5 +1,5 @@
 // One short prompt per flow, so the small model sees only the job at hand.
-// It collects details and answers questions. Offers ("... Reply OK to book")
+// It collects details and answers questions. Status answers, offers ("... Reply OK to book")
 // and results ("Booked") are written by code, never by the model.
 
 export const FLOWS = ["book", "change", "cancel", "status", "other"];
@@ -30,7 +30,6 @@ export const TOOLS = {
     new_pickup_time: s("New date and time in New York time, as YYYY-MM-DDTHH:MM, no timezone. Leave it out if it stays the same."),
   })],
   cancel: [fn("prepare_cancel", "Show the customer which ride will be canceled and ask them to confirm. Cancels nothing yet.", { trip_id: s(TRIP_ID) })],
-  status: [],
   other: [],
 };
 
@@ -50,7 +49,6 @@ const JOB = {
 - If they have none, say so.
 - If they have several, ask which one by its pickup address or time.
 - Otherwise call prepare_cancel right away. Do not ask the customer to confirm first: the tool does.`,
-  status: `The customer asks about their ride. Answer only from the ride list below; it was read a moment ago. You do not know the driver's name, the car or the arrival time. If the list is empty, say there is no active ride under this phone number.`,
   other: `The message is not about booking, changing, canceling or checking a ride. If it is a greeting or unclear, ask if they want to book, change, cancel or check a ride. If they say thanks or goodbye, answer in a few words. For anything else (lost items, complaints, payments, questions about a driver) ask them to call.`,
 };
 

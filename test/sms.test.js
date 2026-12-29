@@ -192,11 +192,15 @@ test("an unknown address goes back to the model", async () => {
   assert.match(s.chat.seen.at(-1).messages.at(-1).content, /could not find/);
 });
 
-test("status prompt holds the real rides; a model failure gives the phone number", async () => {
+test("status is written from the real rides; a model failure gives the phone number", async () => {
   const s = setup();
-  s.chat.turns.push("You have no active ride.");
-  await s.say("status");
-  assert.match(s.chat.seen[0].messages[0].content, /active rides\nnone/);
+  assert.match(await s.say("status"), /^There is no active ride/);
+  const trip = (extra) => ({ client_phone_e164: PHONE, pickup: { address: "5 Main St, Monroe, NY, USA", lat: 1, lng: 1 }, drops: [], ...extra });
+  s.fb.trips.t1 = trip({ status: "scheduled", scheduled_date: "2030-01-02T15:00:00.000Z" });
+  assert.equal(await s.say("status"), "Your ride from 5 Main St, Monroe, NY: booked for Wednesday, January 2 at 10:00 AM. No driver is assigned yet.\nQuestions? Call (845) 843-5555.");
+  s.fb.trips.t1 = trip({ status: "en_route_to_pickup", driver_id: "d" });
+  assert.match(await s.say("Status?"), /: on the way: the driver is heading to the pickup\./);
+  assert.equal(s.chat.seen.length, 0);
   s.chat.flows.push(new Error("down"));
   assert.match(await s.say("hello"), /call \(845\) 843-5555/);
 });

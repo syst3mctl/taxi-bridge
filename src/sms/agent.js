@@ -93,6 +93,19 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
     }
   }
 
+  // Written by code: the model added "shortly" to a ride booked for tomorrow.
+  function statusText(rides) {
+    if (!rides.length) return "There is no active ride under this phone number. To book one, text us the pickup and drop-off address.";
+    const lines = rides.slice(0, 3).map((t) => {
+      const what = t.status === "scheduled" && t.pickup_time_local
+        ? `booked for ${t.pickup_time_local}. ${t.has_driver ? "A driver is assigned." : "No driver is assigned yet."}`
+        : t.message.replace(/^The trip is /, "");
+      return `Your ride from ${shortAddress(t.pickup_address)}: ${what}`;
+    });
+    if (rides.length > 3) lines.push(`And ${rides.length - 3} more.`);
+    return [...lines, `Questions? Call ${helpPhone}.`].join("\n");
+  }
+
   const rideLines = (rides) => rides.length
     ? rides.map((t) => `- trip_id ${t.trip_id}: from ${shortAddress(t.pickup_address)}${t.dropoff_address ? ` to ${shortAddress(t.dropoff_address)}` : ""}. ${t.message}`).join("\n")
     : "none";
@@ -170,6 +183,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
     session.offer = null;
 
     const rides = await listRides(phone);
+    if (flow === "status") return statusText(rides);
     const messages = [
       {
         role: "system",
