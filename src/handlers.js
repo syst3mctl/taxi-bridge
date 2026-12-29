@@ -1,5 +1,9 @@
-// The four tools the AI agent can call. Each returns plain JSON with a short
+// The tools the AI agent can call. Each returns plain JSON with a short
 // "message" the agent can read out, plus the raw fields.
+//
+// create, change and cancel accept dry_run: true. Every check runs and the
+// result is described, but nothing is written. The text agent uses it to show
+// the customer exactly what a "yes" will do.
 
 import { randomUUID, createHash } from "node:crypto";
 import { normalizePhoneE164 } from "./phone.js";
@@ -72,6 +76,8 @@ function routeStops(trip) {
   const raw = sp ? Object.values(sp) : [trip.pickup, ...(Array.isArray(trip.drops) ? trip.drops : [])];
   return raw.filter(Boolean).map(stopOf);
 }
+
+const agentName = (body) => (body.channel === "sms" ? "AI text agent" : "AI phone agent");
 
 function str(v) {
   return typeof v === "string" ? v.trim() : "";
@@ -155,7 +161,7 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
   async function createTrip(body) {
     const phone = normalizePhoneE164(body.customer_phone);
     if (!phone) throw new ToolError(400, "bad_phone", "A valid callback phone number is required.");
-    const key = JSON.stringify([phone, ...[body.pickup_address, body.dropoff_address, body.pickup_time].map((v) => str(v).toLowerCase())]);
+    const key = JSON.stringify([phone, ...[body.pickup_address, body.dropoff_address, body.pickup_time].map((v) => str(v).toLowerCase()), !!body.dry_run]);
     const running = creating.get(key);
     if (running) return running;
     const p = bookTrip(body, phone);
@@ -191,6 +197,8 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
       const fare = Number(repeat.trip.fare_amount);
       return {
         trip_id: repeat.tripId,
+        pickup_address: pickup.address,
+        dropoff_address: dropoff?.address ?? null,
         status: String(repeat.trip.status),
         already_booked: true,
         fare_amount: dropoff && Number.isFinite(fare) ? Math.round(fare * 100) / 100 : null,
@@ -202,7 +210,20 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
     let r = null;
     if (dropoff) r = await route(pickup, dropoff, when);
 
-    const noteParts = ["Booked by AI phone agent."];
+    if (body.dry_run) {
+      return {
+        dry_run: true,
+        pickup_address: pickup.address,
+        dropoff_address: dropoff?.address ?? null,
+        fare_amount: r ? Math.round(Number(r.fare_amount ?? 0) * 100) / 100 : null,
+        has_tolls: !!r?.has_tolls,
+        duration_minutes: r ? Math.round(Number(r.total_duration_minutes ?? 0)) : null,
+        ...(when && { pickup_time_local: speakTime(when, timeZone) }),
+        message: "Nothing is booked yet.",
+      };
+    }
+
+    const noteParts = [`Booked by ${agentName(body)}.`];
     if (str(body.customer_name)) noteParts.push(`Name: ${str(body.customer_name)}.`);
     if (str(body.notes)) noteParts.push(str(body.notes));
     const notes = noteParts.join(" ").slice(0, 480);
@@ -298,10 +319,11 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
     if (!t.live || !AI_CANCELABLE.has(status)) {
       throw new ToolError(409, "not_cancelable", `This trip is ${STATUS_TEXT[status] ?? status} and cannot be canceled by phone. Offer to connect the caller to a dispatcher.`);
     }
+    if (body.dry_run) return { ...describe(t.tripId, t.trip, true), dry_run: true };
     await firebase.callFunction("adminCancelTrip", {
       requestId: requestIdFor("cancel", body),
       tripId: t.tripId,
-      reason: `Canceled by caller via AI phone agent${str(body.reason) ? `: ${str(body.reason)}` : ""}`.slice(0, 300),
+      reason: `Canceled by caller via ${agentName(body)}${str(body.reason) ? `: ${str(body.reason)}` : ""}`.slice(0, 300),
     });
     return { trip_id: t.tripId, status: "canceled", message: "The trip is canceled." };
   }
@@ -357,6 +379,27 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
       dropoffAddress = stops[stops.length - 1].address;
     }
     if (when) edits.scheduledDate = when;
+
+    if (body.dry_run) {
+      // The server recomputes the fare on the real edit; this is the same
+      // calculation, shown only when there are no stops in between to miss.
+      let fare = null;
+      if (edits.destinations?.length === 2) {
+        const [a, b] = edits.destinations.map((s) => ({ address: s.address, lat: s.location.latitude, lng: s.location.longitude }));
+        const r = await route(a, b, when ?? t.trip.scheduled_date ?? null);
+        fare = Math.round(Number(r.fare_amount ?? 0) * 100) / 100;
+      }
+      return {
+        dry_run: true,
+        trip_id: t.tripId,
+        pickup_address: pickupAddress,
+        dropoff_address: dropoffAddress,
+        changes_route: !!edits.destinations,
+        ...(when && { pickup_time_local: speakTime(when, timeZone) }),
+        fare_amount: fare,
+        message: "Nothing is changed yet.",
+      };
+    }
 
     const result = await firebase.callFunction("adminEditTrip", {
       requestId: requestIdFor("change", body),

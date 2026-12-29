@@ -1,6 +1,7 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { ToolError } from "./handlers.js";
+import { validSignature } from "./sms/twilio.js";
 
 function safeEqual(a, b) {
   const x = Buffer.from(String(a ?? ""));
@@ -14,7 +15,7 @@ function send(res, status, obj) {
   res.end(body);
 }
 
-async function readJson(req) {
+async function readBody(req) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
@@ -22,26 +23,55 @@ async function readJson(req) {
     if (size > 64 * 1024) throw new ToolError(413, "too_large", "Request body too large.");
     chunks.push(c);
   }
-  if (!chunks.length) return {};
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readJson(req) {
+  const text = await readBody(req);
+  if (!text) return {};
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(text);
   } catch {
     throw new ToolError(400, "bad_json", "Body must be JSON.");
   }
 }
 
-export function createApp({ handlers, bridgeApiKey, log = console }) {
+// sms: { inbox, twilio: { accountSid, authToken, webhookUrl }, simulate }, each
+// part optional. Without them the text routes answer 404.
+export function createApp({ handlers, bridgeApiKey, sms = {}, log = console }) {
+  // Twilio signs its requests, so this route does not use the bridge key.
+  async function smsWebhook(req, res) {
+    const { accountSid, authToken, webhookUrl } = sms.twilio;
+    let params;
+    try {
+      params = Object.fromEntries(new URLSearchParams(await readBody(req)));
+    } catch (err) {
+      return send(res, err.status ?? 400, { error: err.code ?? "bad_request" });
+    }
+    const ok = validSignature({ authToken, url: webhookUrl, params, signature: req.headers["x-twilio-signature"] });
+    if (!ok || params.AccountSid !== accountSid) {
+      log.info?.("[sms] webhook refused: bad signature");
+      return send(res, 403, { error: "bad_signature" });
+    }
+    log.info?.(`[sms] webhook ${sms.inbox.receive(params)}`);
+    res.writeHead(200, { "Content-Type": "text/xml" });
+    res.end("<Response/>");
+  }
+
   const routes = {
     "/tools/quote": handlers.quote,
     "/tools/create-trip": handlers.createTrip,
     "/tools/trip-status": handlers.tripStatus,
     "/tools/cancel-trip": handlers.cancelTrip,
     "/tools/change-trip": handlers.changeTrip,
+    ...(sms.simulate && { "/sms/simulate": sms.simulate }),
   };
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, { ok: true });
+
+    if (url.pathname === "/sms/twilio" && sms.inbox && req.method === "POST") return smsWebhook(req, res);
 
     const handler = routes[url.pathname];
     if (!handler) return send(res, 404, { error: "not_found" });

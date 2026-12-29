@@ -39,6 +39,23 @@ export function loadConfig(env = process.env) {
     // Bias geocoding to the service area.
     geocodeRegion: get("GEOCODE_REGION", "us"),
     geocodeBounds: get("GEOCODE_BOUNDS", ""), // "swLat,swLng|neLat,neLng"
+
+    // --- Text messages (optional; see README "Text messages") ---
+    // OpenAI-compatible LLM. usectl's ai addon provides these two.
+    aiBaseUrl: get("AI_BASE_URL"),
+    aiApiKey: get("AI_API_KEY"),
+    aiModel: get("AI_MODEL", "qwen3-14b"),
+    twilioAccountSid: get("TWILIO_ACCOUNT_SID"),
+    twilioAuthToken: get("TWILIO_AUTH_TOKEN"),
+    // The webhook address exactly as entered in Twilio. It is part of what
+    // Twilio signs, so it is configured instead of guessed from the request
+    // (behind a proxy the request looks like http).
+    smsWebhookUrl: get("SMS_WEBHOOK_URL"),
+    // Only phones starting with one of these get an answer.
+    smsAllowedPrefixes: get("SMS_ALLOWED_PREFIXES", "+1").split(",").map((s) => s.trim()).filter(Boolean),
+    // Number customers are told to call when texting cannot help.
+    smsHelpPhone: get("SMS_HELP_PHONE", "(845) 843-5555"),
+    smsBrand: get("SMS_BRAND", "My Driver"),
   };
 }
 
@@ -58,6 +75,15 @@ export function assertConfig(cfg) {
   if (missing.length) {
     throw new Error(`Missing configuration: ${missing.join(", ")}`);
   }
+}
+
+// The conversation needs the LLM; receiving real texts also needs Twilio.
+// Missing settings only switch texting off: phone calls must keep working.
+export function smsMissing(cfg) {
+  return {
+    agent: ["aiBaseUrl", "aiApiKey"].filter((k) => !cfg[k]),
+    twilio: ["twilioAccountSid", "twilioAuthToken", "smsWebhookUrl"].filter((k) => !cfg[k]),
+  };
 }
 
 export { required };
