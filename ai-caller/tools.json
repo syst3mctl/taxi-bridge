@@ -1,0 +1,236 @@
+[
+  {
+    "name": "Book a ride",
+    "description": "Create a taxi trip after the caller has confirmed pickup, drop-off, time and price. Call it once per ride. It does not return a driver: for a ride now a driver is being looked for, for a later ride a dispatcher assigns one.",
+    "category": "http_api",
+    "icon": "globe",
+    "icon_color": "#3B82F6",
+    "tool_uuid": "817b1b59-157e-4fee-b5fa-0f5d13e94125",
+    "definition": {
+      "schema_version": 1,
+      "type": "http_api",
+      "config": {
+        "method": "POST",
+        "url": "https://taxi-bridge.usectl.com/tools/create-trip",
+        "headers": null,
+        "parameters": [
+          {
+            "name": "customer_phone",
+            "type": "string",
+            "description": "The caller's phone number exactly as the caller said and confirmed it, digits only. Never guess it; ask the caller.",
+            "required": true
+          },
+          {
+            "name": "pickup_address",
+            "type": "string",
+            "description": "Pickup address: street and number or a place name, plus city.",
+            "required": true
+          },
+          {
+            "name": "dropoff_address",
+            "type": "string",
+            "description": "Drop-off address, if the caller gave one.",
+            "required": false
+          },
+          {
+            "name": "pickup_time",
+            "type": "string",
+            "description": "Only for a later ride: pickup date and time in New York time, as YYYY-MM-DDTHH:MM, no timezone. Work the date out from the current date in your instructions. Leave empty for a ride now.",
+            "required": false
+          },
+          {
+            "name": "customer_name",
+            "type": "string",
+            "description": "The caller's name, if given.",
+            "required": false
+          },
+          {
+            "name": "notes",
+            "type": "string",
+            "description": "Anything the driver should know (luggage, child seat, gate number).",
+            "required": false
+          }
+        ],
+        "preset_parameters": null,
+        "timeout_ms": 30000,
+        "customMessage": "Booking that for you now.",
+        "customMessageType": "text",
+        "customMessageRecordingId": null
+      }
+    }
+  },
+  {
+    "name": "Cancel ride",
+    "description": "Cancel the caller's ride. Call it only after the caller clearly confirms they want to cancel.",
+    "category": "http_api",
+    "icon": "globe",
+    "icon_color": "#3B82F6",
+    "tool_uuid": "609ceb5a-5cc6-4ddd-bd49-09079496adca",
+    "definition": {
+      "schema_version": 1,
+      "type": "http_api",
+      "config": {
+        "method": "POST",
+        "url": "https://taxi-bridge.usectl.com/tools/cancel-trip",
+        "headers": null,
+        "parameters": [
+          {
+            "name": "customer_phone",
+            "type": "string",
+            "description": "The caller's phone number exactly as the caller said and confirmed it, digits only. Never guess it; ask the caller.",
+            "required": true
+          },
+          {
+            "name": "trip_id",
+            "type": "string",
+            "description": "The trip id, if known. If the caller has several rides, ask which one and pass its trip_id.",
+            "required": false
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "description": "Why the caller is cancelling, in a few words.",
+            "required": false
+          }
+        ],
+        "preset_parameters": null,
+        "timeout_ms": 30000,
+        "customMessage": "Okay, cancelling it now.",
+        "customMessageType": "text",
+        "customMessageRecordingId": null
+      }
+    }
+  },
+  {
+    "name": "Change ride",
+    "description": "Change the caller's booked ride: the pickup address, the drop-off address or the pickup time. Call it only after the caller confirms the change. Returns the new fare.",
+    "category": "http_api",
+    "icon": "globe",
+    "icon_color": "#3B82F6",
+    "tool_uuid": "eb1ab40d-edaf-4114-9b4b-7efa56bb5a3b",
+    "definition": {
+      "schema_version": 1,
+      "type": "http_api",
+      "config": {
+        "method": "POST",
+        "url": "https://taxi-bridge.usectl.com/tools/change-trip",
+        "headers": null,
+        "parameters": [
+          {
+            "name": "customer_phone",
+            "type": "string",
+            "description": "The caller's phone number exactly as the caller said and confirmed it, digits only. Never guess it.",
+            "required": true
+          },
+          {
+            "name": "trip_id",
+            "type": "string",
+            "description": "The trip id, if known. If the caller has several rides, ask which one and pass its trip_id.",
+            "required": false
+          },
+          {
+            "name": "new_pickup_address",
+            "type": "string",
+            "description": "New pickup address (street and number or place name, and city). Leave empty if the pickup does not change.",
+            "required": false
+          },
+          {
+            "name": "new_dropoff_address",
+            "type": "string",
+            "description": "New drop-off address (street and number or place name, and city). Leave empty if the drop-off does not change.",
+            "required": false
+          },
+          {
+            "name": "new_pickup_time",
+            "type": "string",
+            "description": "New pickup date and time in New York time, as YYYY-MM-DDTHH:MM, no timezone. Only for a ride booked for later. Leave empty if the time does not change.",
+            "required": false
+          }
+        ],
+        "preset_parameters": null,
+        "timeout_ms": 30000,
+        "customMessage": "One moment, updating your ride.",
+        "customMessageType": "text",
+        "customMessageRecordingId": null
+      }
+    }
+  },
+  {
+    "name": "Check ride status",
+    "description": "Tell the caller the current status of their ride.",
+    "category": "http_api",
+    "icon": "globe",
+    "icon_color": "#3B82F6",
+    "tool_uuid": "9906bba5-688b-4091-8406-e483cefc4e23",
+    "definition": {
+      "schema_version": 1,
+      "type": "http_api",
+      "config": {
+        "method": "POST",
+        "url": "https://taxi-bridge.usectl.com/tools/trip-status",
+        "headers": null,
+        "parameters": [
+          {
+            "name": "customer_phone",
+            "type": "string",
+            "description": "The caller's phone number exactly as the caller said and confirmed it, digits only. Never guess it; ask the caller.",
+            "required": true
+          },
+          {
+            "name": "trip_id",
+            "type": "string",
+            "description": "The trip id returned by Book a ride, if known in this call. Otherwise leave empty.",
+            "required": false
+          }
+        ],
+        "preset_parameters": null,
+        "timeout_ms": 15000,
+        "customMessage": "Let me check on your ride.",
+        "customMessageType": "text",
+        "customMessageRecordingId": null
+      }
+    }
+  },
+  {
+    "name": "Get fare quote",
+    "description": "Get the price and travel time between a pickup and a drop-off address. Use it before booking when the caller gives a drop-off. Creates nothing.",
+    "category": "http_api",
+    "icon": "globe",
+    "icon_color": "#3B82F6",
+    "tool_uuid": "8d3950e0-c514-433d-aa69-5320cb5ab306",
+    "definition": {
+      "schema_version": 1,
+      "type": "http_api",
+      "config": {
+        "method": "POST",
+        "url": "https://taxi-bridge.usectl.com/tools/quote",
+        "headers": null,
+        "parameters": [
+          {
+            "name": "pickup_address",
+            "type": "string",
+            "description": "Pickup address as the caller said it: street and number or a place name, plus city.",
+            "required": true
+          },
+          {
+            "name": "dropoff_address",
+            "type": "string",
+            "description": "Drop-off address: street and number or a place name, plus city.",
+            "required": true
+          },
+          {
+            "name": "pickup_time",
+            "type": "string",
+            "description": "Only for a later ride: pickup date and time in New York time, as YYYY-MM-DDTHH:MM, no timezone. Work the date out from the current date in your instructions. Leave empty for a ride now.",
+            "required": false
+          }
+        ],
+        "preset_parameters": null,
+        "timeout_ms": 30000,
+        "customMessage": "One moment, let me check the price.",
+        "customMessageType": "text",
+        "customMessageRecordingId": null
+      }
+    }
+  }
+]

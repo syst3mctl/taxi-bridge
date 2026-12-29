@@ -7,6 +7,10 @@ workflow v3, published). If the AI Caller addon is deleted and re-added,
 rebuild it from this file in the order below. No key values are stored here:
 each key is re-entered by hand in the dashboard.
 
+**Fast restore:** [`ai-caller/RESTORE.md`](ai-caller/RESTORE.md) (short checklist in
+Georgian). The exact exported workflow, the tools and the settings are in
+`ai-caller/`; where this text and those files differ, the files are right.
+
 ## 1. Models (Models page)
 
 | Tab | Provider | Settings | Key |
@@ -64,7 +68,7 @@ Each edge has a Condition Label (it becomes the tool name the model calls)
 and a condition text. Labels say "open … step" on purpose: a label like "book"
 made the model believe the ride was already booked.
 
-| Label | Condition (wording reconstructed, check in the editor) | Goes to | From |
+| Label | Condition (exact wording in `ai-caller/workflow-4557.json`) | Goes to | From |
 |---|---|---|---|
 | open booking step | The caller wants to book a new ride. | Book ride | start call, Change ride, Cancel ride, Ride status |
 | open change step | The caller wants to change a ride they already booked (pickup, drop-off or time). | Change ride | start call, Cancel ride, Ride status |
@@ -229,6 +233,16 @@ Thank the caller in one short sentence, for example: "Thank you for calling, hav
 ```
 
 Save, test in Test Chat, then **Publish**. Phone calls use the published version, not the draft.
+
+## 3a. Phone number (Telephony page)
+
+Configuration `Twilio US 845` (provider Twilio, default outbound), number
+`+18458435555`, default caller ID, inbound workflow = Workflow-4557. In Twilio the
+number's voice webhook is
+`https://taxi-call-center-master-aicaller.usectl.com/api/v1/telephony/inbound/run`.
+
+Keys to enter by hand: Twilio Account SID and Auth Token, usectl AI key,
+ElevenLabs key, bridge key.
 
 ## 4. Known limits
 

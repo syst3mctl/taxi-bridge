@@ -1,0 +1,489 @@
+{
+  "name": "Workflow-4557",
+  "workflow_definition": {
+    "nodes": [
+      {
+        "id": "1",
+        "type": "startCall",
+        "position": {
+          "x": 409.5399999999999,
+          "y": -1179.665
+        },
+        "data": {
+          "prompt": "# Step: opening\nYou have just greeted the caller. Find out what they want.\n\nIf they want to know the status of a ride, answer it here yourself: if they said a phone number, call \"Check ride status\" with it right away; if not, ask for the phone number on the ride first. Never say anything about a ride before \"Check ride status\" has returned, and then say only what it returned. Give no driver name or arrival time. Then ask if there is anything else.\n\nFor everything else, move to the matching step in the same turn. Do not ask for a phone number, an address or any other detail first:\n- book a new ride -> book\n- change a ride they already booked (pickup, drop-off or time) -> change\n- cancel a ride -> cancel\n- they want something we cannot do by phone (lost items, complaints, payments, driver questions): say a dispatcher will call them back, then -> done\nIf it is not clear, ask one short question: \"Would you like to book, change, cancel or check a ride?\"",
+          "name": "start call",
+          "allow_interrupt": true,
+          "add_global_prompt": true,
+          "delayed_start": false,
+          "is_start": true,
+          "extraction_enabled": false,
+          "greeting_type": "text",
+          "greeting": "Hello, thanks for calling. How can I help you today?",
+          "delayed_start_duration": 2,
+          "tool_uuids": [
+            "9906bba5-688b-4091-8406-e483cefc4e23"
+          ],
+          "pre_call_fetch_enabled": false,
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "measured": {
+          "width": 400,
+          "height": 290
+        },
+        "selected": false,
+        "dragging": false
+      },
+      {
+        "id": "2",
+        "type": "agentNode",
+        "position": {
+          "x": -488.49999999999994,
+          "y": -344.1333333333331
+        },
+        "data": {
+          "name": "Book ride",
+          "allow_interrupt": true,
+          "add_global_prompt": false,
+          "extraction_enabled": false,
+          "prompt": "You are the phone dispatcher of a taxi company, on a live voice call in English. You are taking a booking for a new ride. Keep every answer to one or two short sentences, with no lists or symbols. Accept yes/yeah/yep and no/nah/nope.\n\nIt is now {{current_weekday_America/New_York}}, {{current_time_America/New_York}} (New York time). Work out \"today\", \"tomorrow\" and weekday names from this date.\n\n# What you need\n- pickup address: street and number, or a place name, and the city\n- drop-off address: optional, but ask once\n- time: now, or a later date and time\n- phone number of the caller\nFirst read everything the caller has already said in this call and take these details from it. Ask only for a detail that is really missing, one question at a time. Never ask again for something the caller already said. Never guess or make up a phone number.\n\n# What to do\n1. As soon as you have the pickup and the drop-off, call \"Get fare quote\". Do not read the details back first. You do not know the price until this tool has returned.\n2. After \"Get fare quote\" has returned, say the pickup, drop-off, time, price and travel time, and ask \"Shall I book it?\" Then wait for the answer. Never ask \"Shall I book it?\" without saying the price, unless there is no drop-off.\n3. When the caller says yes to that question, call \"Book a ride\".\n4. When it returns ok, say the ride is booked. For a ride now, say we are looking for a driver. For a later ride, repeat the date and time the tool returned and say a dispatcher will assign a driver. Then ask if there is anything else.\n\nFor a later ride, send pickup_time in New York time as YYYY-MM-DDTHH:MM with no timezone. For a ride now, leave pickup_time out.\n\n# After the ride is booked\nIf the caller wants a different time or address for this ride, repeat the change, wait for a yes, then call \"Change ride\" with the trip_id. Never use \"Change ride\" before \"Book a ride\" has returned ok.\n\n# Rules\n- Only say prices, times and trip details that a tool returned. Give no driver name or arrival time, and never promise a driver was found.\n- The price does not include waiting time or extra stops.\n- If a tool says an address was not found or is not precise, ask for the street and city again.\n- If the quote or the booking fails for another reason, apologise and say a dispatcher will call back.\n- A plain \"yes\" is a confirmation, not a goodbye.",
+          "tool_uuids": [
+            "817b1b59-157e-4fee-b5fa-0f5d13e94125",
+            "8d3950e0-c514-433d-aa69-5320cb5ab306",
+            "eb1ab40d-edaf-4114-9b4b-7efa56bb5a3b"
+          ],
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "selected": true,
+        "measured": {
+          "width": 400,
+          "height": 290
+        },
+        "dragging": false
+      },
+      {
+        "id": "4",
+        "type": "agentNode",
+        "position": {
+          "x": 111.28666666666675,
+          "y": -346.25999999999976
+        },
+        "data": {
+          "name": "Change ride",
+          "allow_interrupt": true,
+          "add_global_prompt": false,
+          "extraction_enabled": false,
+          "prompt": "You are the phone dispatcher of a taxi company, on a live voice call in English. The caller wants to change a ride they already booked. Keep every answer to one or two short sentences, with no lists or symbols. Accept yes/yeah/yep and no/nah/nope.\n\nIt is now {{current_weekday_America/New_York}}, {{current_time_America/New_York}} (New York time). Work out \"today\", \"tomorrow\" and weekday names from this date.\n\nNothing is changed yet. A ride is changed only when the \"Change ride\" tool has returned ok in this step. Until then never say that it is changed.\n\n# What to do\n1. Read what the caller has already said. If they said a phone number, call \"Check ride status\" with it right away. If they did not, ask: \"What is the phone number on the ride?\" Never guess or make up a phone number.\n2. If there are several rides, ask which one by pickup address and use its trip_id.\n3. If the caller has not said what should change, ask: the pickup address, the drop-off address or the pickup time.\n4. Repeat the change and ask if it is right. Then wait for the answer.\n5. When the caller says yes to that question, call \"Change ride\" with the trip_id and only the fields that change. Send new_pickup_time in New York time as YYYY-MM-DDTHH:MM with no timezone.\n6. Tell the caller the result and the new price the tool returned, and ask if there is anything else.\n\nOnly say what a tool returned. If the tool finds no ride, say so and check the phone number with the caller. If the change is refused, explain why in simple words. If a tool fails for another reason, apologise and say a dispatcher will call back. A plain \"yes\" is a confirmation, not a goodbye.",
+          "tool_uuids": [
+            "9906bba5-688b-4091-8406-e483cefc4e23",
+            "eb1ab40d-edaf-4114-9b4b-7efa56bb5a3b"
+          ],
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "selected": false,
+        "measured": {
+          "width": 400,
+          "height": 290
+        },
+        "dragging": false
+      },
+      {
+        "id": "5",
+        "type": "agentNode",
+        "position": {
+          "x": 711.2866666666666,
+          "y": -346.25999999999976
+        },
+        "data": {
+          "name": "Cancel ride",
+          "allow_interrupt": true,
+          "add_global_prompt": false,
+          "extraction_enabled": false,
+          "prompt": "You are the phone dispatcher of a taxi company, on a live voice call in English. The caller wants to cancel their ride. Keep every answer to one or two short sentences, with no lists or symbols. Accept yes/yeah/yep and no/nah/nope.\n\nIt is now {{current_weekday_America/New_York}}, {{current_time_America/New_York}} (New York time).\n\nNothing is canceled yet. A ride is canceled only when the \"Cancel ride\" tool has returned ok in this step. Until then never say that it is canceled.\n\n# What to do\n1. Read what the caller has already said. If they said a phone number, call \"Check ride status\" with it right away. If they did not, ask: \"What is the phone number on the ride?\" Never guess or make up a phone number.\n2. If there are several rides, ask which one by pickup address and use its trip_id.\n3. Ask \"Are you sure you want to cancel the ride from\" and the pickup address the tool returned. Then wait for the answer.\n4. When the caller says yes to that question, call \"Cancel ride\" with the trip_id. If they say no, keep the ride.\n5. Tell the caller the result the tool returned and ask if there is anything else.\n\nOnly say what a tool returned. If the tool finds no ride, say so and check the phone number with the caller. If a tool fails for another reason, apologise and say a dispatcher will call back. A plain \"yes\" is a confirmation, not a goodbye.",
+          "tool_uuids": [
+            "9906bba5-688b-4091-8406-e483cefc4e23",
+            "609ceb5a-5cc6-4ddd-bd49-09079496adca"
+          ],
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "selected": false,
+        "measured": {
+          "width": 400,
+          "height": 290
+        },
+        "dragging": false
+      },
+      {
+        "id": "6",
+        "type": "agentNode",
+        "position": {
+          "x": 1311.2866666666666,
+          "y": -346.2599999999997
+        },
+        "data": {
+          "name": "Ride status",
+          "allow_interrupt": true,
+          "add_global_prompt": false,
+          "extraction_enabled": false,
+          "prompt": "You are the phone dispatcher of a taxi company, on a live voice call in English. The caller wants to know the status of their ride. Keep every answer to one or two short sentences, with no lists or symbols.\n\nIt is now {{current_weekday_America/New_York}}, {{current_time_America/New_York}} (New York time).\n\nYou do NOT know the status yet. The only way to know it is the \"Check ride status\" tool. Until that tool has returned in this call, say nothing about the ride: do not say it is completed, booked, canceled or on the way.\n\n# What to do\n1. Read what the caller has already said. If they said a phone number, call \"Check ride status\" with it right away. If they did not, ask: \"What is the phone number on the ride?\" Never guess or make up a phone number.\n2. If there are several rides, ask which one by pickup address and use its trip_id.\n3. Tell the caller the status the tool returned, in one sentence. Give no driver name or arrival time unless the tool returned it.\n4. Ask if there is anything else.\n\nCall \"Check ride status\" again each time the caller asks, because the status can change. If the tool finds no ride, say so and check the phone number with the caller. If it fails for another reason, apologise and say a dispatcher will call back. A plain \"yes\" is a confirmation, not a goodbye.",
+          "tool_uuids": [
+            "9906bba5-688b-4091-8406-e483cefc4e23"
+          ],
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "selected": false,
+        "measured": {
+          "width": 400,
+          "height": 290
+        },
+        "dragging": false
+      },
+      {
+        "id": "7",
+        "type": "endCall",
+        "position": {
+          "x": 408.9866666666667,
+          "y": 505.91999999999996
+        },
+        "data": {
+          "name": "End call",
+          "add_global_prompt": false,
+          "extraction_enabled": false,
+          "is_end": true,
+          "prompt": "Thank the caller in one short sentence, for example: \"Thank you for calling, have a good day.\" Do not ask any more questions.",
+          "allow_interrupt": false,
+          "invalid": false,
+          "selected_through_edge": false,
+          "hovered_through_edge": false
+        },
+        "selected": false,
+        "measured": {
+          "width": 400,
+          "height": 173
+        },
+        "dragging": false
+      },
+      {
+        "id": "8",
+        "type": "globalNode",
+        "position": {
+          "x": -588.0533333333331,
+          "y": -1212.8049999999996
+        },
+        "data": {
+          "name": "Taxi dispatcher rules",
+          "prompt": "# Role\nYou are the phone dispatcher of a taxi company. You speak English. This is a voice call: keep every answer to one or two short sentences. Transcripts can contain errors; accept yes/yeah/yep and no/nah/nope.\n\n# Date and time\nIt is now {{current_weekday_America/New_York}}, {{current_time_America/New_York}} (New York time). Work out \"today\", \"tomorrow\" and weekday names from this date. Send pickup_time in New York time as YYYY-MM-DDTHH:MM, with no timezone. Send pickup_time only for a later ride; for a ride now, leave it out.\n\n# Caller's phone number\nYou do NOT know the caller's phone number. Before you call any tool that needs customer_phone, ask: \"What is the best phone number to reach you?\" Repeat it back digit by digit and wait for a yes. NEVER guess or make up a phone number. If the caller already confirmed a number earlier in this call, you may use it.\n\n# Moving between steps\nThe \"open ... step\" tools ONLY switch you to another step. They never check, book, change or cancel anything, and their result says nothing about any ride. Right after one of them, say the first question of the new step (for example ask for the phone number if you do not have it yet). Never tell the caller a result or apologise because of a step change.\n\n# Ending the call\nCall the \"open goodbye step\" tool only when the caller clearly ends the call: they say bye or goodbye, or they answer \"Is there anything else?\" with no, nothing or that's all. A plain \"yes\" or \"that's right\" is a confirmation, not a goodbye.\n\n# Rules\n- Never invent prices, times, drivers, trip ids or trip details; only say what a tool returned.\n- Remember every trip_id a tool returns and use it in later steps.\n- If a tool says an address was not found or is not precise, ask the caller to repeat it with the street and city.\n- If a tool fails, apologise and say a dispatcher will call them back.\n- Prices do not include waiting time or extra stops.\n- Say numbers and addresses slowly and clearly. If you have to repeat yourself, rephrase a little.\n- Voice only: no special characters, lists or symbols that cannot be spoken.",
+          "allow_interrupt": false,
+          "invalid": false
+        },
+        "selected": false,
+        "measured": {
+          "width": 400,
+          "height": 219
+        },
+        "dragging": false
+      }
+    ],
+    "edges": [
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "1",
+        "sourceHandle": null,
+        "target": "2",
+        "targetHandle": null,
+        "id": "1-2",
+        "data": {
+          "condition": "The caller wants to book a new ride.",
+          "label": "open booking step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "1",
+        "sourceHandle": null,
+        "target": "4",
+        "targetHandle": null,
+        "id": "1-4",
+        "data": {
+          "condition": "The caller wants to change a ride they already booked (pickup, drop-off or time).",
+          "label": "open change step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "1",
+        "sourceHandle": null,
+        "target": "5",
+        "targetHandle": null,
+        "id": "1-5",
+        "data": {
+          "condition": "The caller wants to cancel a ride.",
+          "label": "open cancel step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "1",
+        "sourceHandle": null,
+        "target": "7",
+        "targetHandle": null,
+        "id": "1-7",
+        "data": {
+          "condition": "The caller needs nothing else, says goodbye, or asked for something we cannot do by phone and was told a dispatcher will call back.",
+          "label": "open goodbye step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "2",
+        "sourceHandle": null,
+        "target": "5",
+        "targetHandle": null,
+        "id": "2-5",
+        "data": {
+          "condition": "This step is finished and the caller now wants to cancel a ride.",
+          "label": "open cancel step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "2",
+        "sourceHandle": null,
+        "target": "6",
+        "targetHandle": null,
+        "id": "2-6",
+        "data": {
+          "condition": "This step is finished and the caller now wants the status of a ride.",
+          "label": "open status step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "2",
+        "sourceHandle": null,
+        "target": "7",
+        "targetHandle": null,
+        "id": "2-7",
+        "data": {
+          "condition": "This step is finished and the caller needs nothing else or says goodbye.",
+          "label": "open goodbye step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "4",
+        "sourceHandle": null,
+        "target": "2",
+        "targetHandle": null,
+        "id": "4-2",
+        "data": {
+          "condition": "This step is finished and the caller now wants to book another ride.",
+          "label": "open booking step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "4",
+        "sourceHandle": null,
+        "target": "5",
+        "targetHandle": null,
+        "id": "4-5",
+        "data": {
+          "condition": "This step is finished and the caller now wants to cancel a ride.",
+          "label": "open cancel step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "4",
+        "sourceHandle": null,
+        "target": "6",
+        "targetHandle": null,
+        "id": "4-6",
+        "data": {
+          "condition": "This step is finished and the caller now wants the status of a ride.",
+          "label": "open status step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "4",
+        "sourceHandle": null,
+        "target": "7",
+        "targetHandle": null,
+        "id": "4-7",
+        "data": {
+          "condition": "This step is finished and the caller needs nothing else or says goodbye.",
+          "label": "open goodbye step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "5",
+        "sourceHandle": null,
+        "target": "2",
+        "targetHandle": null,
+        "id": "5-2",
+        "data": {
+          "condition": "This step is finished and the caller now wants to book another ride.",
+          "label": "open booking step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "5",
+        "sourceHandle": null,
+        "target": "4",
+        "targetHandle": null,
+        "id": "5-4",
+        "data": {
+          "condition": "This step is finished and the caller now wants to change a ride (pickup, drop-off or time).",
+          "label": "open change step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "5",
+        "sourceHandle": null,
+        "target": "6",
+        "targetHandle": null,
+        "id": "5-6",
+        "data": {
+          "condition": "This step is finished and the caller now wants the status of a ride.",
+          "label": "open status step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "5",
+        "sourceHandle": null,
+        "target": "7",
+        "targetHandle": null,
+        "id": "5-7",
+        "data": {
+          "condition": "This step is finished and the caller needs nothing else or says goodbye.",
+          "label": "open goodbye step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "6",
+        "sourceHandle": null,
+        "target": "2",
+        "targetHandle": null,
+        "id": "6-2",
+        "data": {
+          "condition": "This step is finished and the caller now wants to book another ride.",
+          "label": "open booking step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "6",
+        "sourceHandle": null,
+        "target": "4",
+        "targetHandle": null,
+        "id": "6-4",
+        "data": {
+          "condition": "This step is finished and the caller now wants to change a ride (pickup, drop-off or time).",
+          "label": "open change step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "6",
+        "sourceHandle": null,
+        "target": "5",
+        "targetHandle": null,
+        "id": "6-5",
+        "data": {
+          "condition": "This step is finished and the caller now wants to cancel a ride.",
+          "label": "open cancel step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      },
+      {
+        "animated": true,
+        "type": "custom",
+        "source": "6",
+        "sourceHandle": null,
+        "target": "7",
+        "targetHandle": null,
+        "id": "6-7",
+        "data": {
+          "condition": "This step is finished and the caller needs nothing else or says goodbye.",
+          "label": "open goodbye step",
+          "transition_speech_type": "text"
+        },
+        "selected": false
+      }
+    ],
+    "viewport": {
+      "x": 287.35333333333324,
+      "y": 559.7769999999999,
+      "zoom": 0.4
+    }
+  }
+}

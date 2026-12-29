@@ -1,0 +1,30 @@
+{
+  "credential_name": "bridge-api",
+  "telephony_config_name": "Twilio US 845",
+  "phone_number": {
+    "address": "+18458435555",
+    "country_code": "US",
+    "is_active": true,
+    "is_default_caller_id": true
+  },
+  "models": {
+    "llm": {
+      "provider": "openai",
+      "model": "qwen3-14b",
+      "base_url": "https://agent.usectl.com/v1"
+    },
+    "tts": {
+      "provider": "elevenlabs",
+      "model": "eleven_flash_v2_5",
+      "voice": "21m00Tcm4TlvDq8ikWAM",
+      "speed": 1,
+      "base_url": "https://api.elevenlabs.io"
+    },
+    "stt": {
+      "provider": "elevenlabs",
+      "model": "scribe_v2_realtime",
+      "language": "en",
+      "base_url": "https://api.elevenlabs.io"
+    }
+  }
+}
