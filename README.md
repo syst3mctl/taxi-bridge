@@ -18,8 +18,10 @@ caller ─► telephony ─► AI Caller (STT, LLM, ElevenLabs voice)
 
 - It never writes a trip status itself. Creating, changing and canceling go through
   `adminCreateTrip` / `adminEditTrip` / `adminCancelTrip` (SYSTEM_MAP: only the server changes a status).
-- **No driver is assigned.** A trip is created as `searching` (or `scheduled`
-  with a pickup time) and the dispatcher assigns it, as today.
+- **The bridge never picks a driver.** A ride for now is created as `searching`:
+  the server offers it to drivers when auto dispatch is on, otherwise the
+  dispatcher assigns it. A ride for later is `scheduled` and the dispatcher
+  assigns it.
 - Price comes from `getCalculatedRoute`, the same call the admin "Add trip" dialog uses.
 - A caller can see, change or cancel only trips booked under their own phone
   number, and only before the passenger is picked up. The pickup address can

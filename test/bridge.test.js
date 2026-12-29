@@ -292,6 +292,7 @@ test("a repeated booking returns the first trip", async () => {
     const a = await post("/tools/create-trip", body);
     const b = await post("/tools/create-trip", { ...body, notes: "second try" });
     assert.equal(fb.created().length, 1);
+    assert.match(a.body.message, /looking for a driver now/);
     assert.equal(b.body.trip_id, a.body.trip_id);
     assert.equal(b.body.already_booked, true);
     const later = { ...body, pickup_time: `${new Date().getUTCFullYear() + 1}-01-05T17:00` };

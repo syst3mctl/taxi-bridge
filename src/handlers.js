@@ -144,8 +144,9 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
 
   // POST /tools/create-trip
   // { customer_phone, pickup_address, dropoff_address?, pickup_time?, customer_name?, notes?, call_id? }
-  // Creates the trip with NO driver: it waits for the dispatcher (status
-  // "searching", or "scheduled" for a later pickup).
+  // Creates the trip with NO driver. A ride for now ("searching") is offered to
+  // drivers by the server when auto dispatch is on, otherwise the dispatcher
+  // assigns it; a ride for later ("scheduled") always waits for the dispatcher.
   //
   // The AI Caller may send the same booking twice (a timeout, or the model
   // calling the tool again), so a repeat returns the first ride:
@@ -234,7 +235,7 @@ export function createHandlers({ firebase, geocode, timeZone = "America/New_York
       ...(when && { pickup_time_local: speakTime(when, timeZone) }),
       message: when
         ? `The ride is booked for ${speakTime(when, timeZone)}. A dispatcher will assign a driver.`
-        : "The ride is created. A dispatcher will assign a driver shortly.",
+        : "The ride is created. We are looking for a driver now.",
     };
   }
 
