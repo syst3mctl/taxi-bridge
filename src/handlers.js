@@ -3,6 +3,7 @@
 
 import { randomUUID, createHash } from "node:crypto";
 import { normalizePhoneE164 } from "./phone.js";
+import { parseLocalTime, speakTime } from "./time.js";
 
 const ACTIVE_STATUSES = new Set([
   "scheduled", "pending", "searching", "driver_assigned", "driver_accepted",
@@ -18,6 +19,10 @@ const AI_CANCELABLE = new Set([
 // The pickup may move only while no driver has accepted; the drop-off and the
 // time may change any time before the passenger is in the car.
 const AI_PICKUP_CHANGEABLE = new Set(["scheduled", "pending", "searching", "driver_assigned"]);
+
+// The same ride "for now" asked again within this time is a repeated tool call,
+// not a second ride. A ride for later is matched on its pickup time instead.
+const REPEAT_WINDOW_MS = 10 * 60 * 1000;
 
 const STATUS_TEXT = {
   scheduled: "booked for later",
@@ -72,7 +77,9 @@ function str(v) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-export function createHandlers({ firebase, geocode }) {
+export function createHandlers({ firebase, geocode, timeZone = "America/New_York" }) {
+  const creating = new Map(); // bookings in progress: key -> promise
+
   async function resolveAddress(label, text) {
     if (!text) throw new ToolError(400, "missing_address", `The ${label} address is missing.`);
     const place = await geocode(text);
@@ -100,15 +107,18 @@ export function createHandlers({ firebase, geocode }) {
     return result.data;
   }
 
+  const localYear = (d = new Date()) => new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }).format(d);
+
   function parseWhen(v) {
     const s = str(v);
     if (!s) return null;
-    const d = new Date(s);
-    if (Number.isNaN(d.getTime())) {
-      throw new ToolError(400, "bad_time", `"${s}" is not a valid date and time (use ISO 8601).`);
+    const d = parseLocalTime(s, timeZone);
+    if (!d) {
+      throw new ToolError(400, "bad_time", `"${s}" is not a full date and time. Send the caller's local time as YYYY-MM-DDTHH:MM.`);
     }
     if (d.getTime() <= Date.now()) {
-      throw new ToolError(400, "time_in_past", "The pickup time must be in the future.");
+      // Naming the current time lets a model that guessed the date correct itself.
+      throw new ToolError(400, "time_in_past", `${speakTime(d, timeZone)}, ${localYear(d)} is in the past. It is now ${speakTime(Date.now(), timeZone)}, ${localYear()}. Work out the date again from that and retry.`);
     }
     return d.toISOString();
   }
@@ -127,7 +137,8 @@ export function createHandlers({ firebase, geocode }) {
       toll_amount: Math.round(Number(r.toll_amount ?? 0) * 100) / 100,
       distance_miles: Math.round(Number(r.total_distance_miles ?? 0) * 10) / 10,
       duration_minutes: Number(r.total_duration_minutes ?? 0),
-      message: `From ${pickup.address} to ${dropoff.address}: about ${Math.round(r.total_duration_minutes)} minutes, ${Number(r.total_distance_miles).toFixed(1)} miles, fare $${fare.toFixed(2)}${r.has_tolls ? " plus tolls" : ""}.`,
+      ...(when && { pickup_time_local: speakTime(when, timeZone) }),
+      message: `${when ? `For ${speakTime(when, timeZone)}: from` : "From"} ${pickup.address} to ${dropoff.address}: about ${Math.round(r.total_duration_minutes)} minutes, ${Number(r.total_distance_miles).toFixed(1)} miles, fare $${fare.toFixed(2)}${r.has_tolls ? " plus tolls" : ""}.`,
     };
   }
 
@@ -135,13 +146,57 @@ export function createHandlers({ firebase, geocode }) {
   // { customer_phone, pickup_address, dropoff_address?, pickup_time?, customer_name?, notes?, call_id? }
   // Creates the trip with NO driver: it waits for the dispatcher (status
   // "searching", or "scheduled" for a later pickup).
+  //
+  // The AI Caller may send the same booking twice (a timeout, or the model
+  // calling the tool again), so a repeat returns the first ride:
+  // - while the first call is still running, both share its result;
+  // - after that, the ride is found among the phone's live trips.
   async function createTrip(body) {
     const phone = normalizePhoneE164(body.customer_phone);
     if (!phone) throw new ToolError(400, "bad_phone", "A valid callback phone number is required.");
+    const key = JSON.stringify([phone, ...[body.pickup_address, body.dropoff_address, body.pickup_time].map((v) => str(v).toLowerCase())]);
+    const running = creating.get(key);
+    if (running) return running;
+    const p = bookTrip(body, phone);
+    creating.set(key, p);
+    try {
+      return await p;
+    } finally {
+      creating.delete(key);
+    }
+  }
+
+  async function findRepeat(phone, pickup, dropoff, when) {
+    const trips = await firebase.findLiveTripsByPhone(phone);
+    return trips.find(({ trip }) => {
+      if (!AI_CANCELABLE.has(String(trip.status))) return false;
+      const stops = routeStops(trip);
+      if (stops[0]?.address !== pickup.address) return false;
+      if ((stops.length > 1 ? stops[stops.length - 1]?.address : undefined) !== dropoff?.address) return false;
+      const scheduled = trip.scheduled_date ? new Date(trip.scheduled_date).getTime() : null;
+      if (when || scheduled !== null) return !!when && scheduled === new Date(when).getTime();
+      return Date.now() - Number(trip.created_at) < REPEAT_WINDOW_MS;
+    });
+  }
+
+  async function bookTrip(body, phone) {
     const pickup = await resolveAddress("pickup", str(body.pickup_address));
     const dropoffText = str(body.dropoff_address);
     const dropoff = dropoffText ? await resolveAddress("drop-off", dropoffText) : null;
     const when = parseWhen(body.pickup_time);
+
+    const repeat = await findRepeat(phone, pickup, dropoff, when);
+    if (repeat) {
+      const fare = Number(repeat.trip.fare_amount);
+      return {
+        trip_id: repeat.tripId,
+        status: String(repeat.trip.status),
+        already_booked: true,
+        fare_amount: dropoff && Number.isFinite(fare) ? Math.round(fare * 100) / 100 : null,
+        ...(when && { pickup_time_local: speakTime(when, timeZone) }),
+        message: "This ride is already booked, so no second one was created. If the caller wants an extra car for the same trip, say a dispatcher will call them back.",
+      };
+    }
 
     let r = null;
     if (dropoff) r = await route(pickup, dropoff, when);
@@ -176,8 +231,9 @@ export function createHandlers({ firebase, geocode }) {
       trip_id: result.tripId,
       status: result.status,
       fare_amount: r ? Math.round(Number(r.fare_amount ?? 0) * 100) / 100 : null,
+      ...(when && { pickup_time_local: speakTime(when, timeZone) }),
       message: when
-        ? `The ride is booked for ${when}. A dispatcher will assign a driver.`
+        ? `The ride is booked for ${speakTime(when, timeZone)}. A dispatcher will assign a driver.`
         : "The ride is created. A dispatcher will assign a driver shortly.",
     };
   }
@@ -185,14 +241,16 @@ export function createHandlers({ firebase, geocode }) {
   function describe(tripId, trip, live) {
     const status = String(live ? trip.status : trip.final_status ?? trip.status ?? "unknown");
     const stops = routeStops(trip);
+    const pickupTime = trip.scheduled_date ? speakTime(trip.scheduled_date, timeZone) : null;
     return {
       trip_id: tripId,
       status,
       pickup_address: stops[0]?.address ?? trip.pickup?.address ?? null,
       dropoff_address: stops.length > 1 ? stops[stops.length - 1]?.address ?? null : null,
       scheduled_for: trip.scheduled_date ?? null,
+      ...(pickupTime && { pickup_time_local: pickupTime }),
       has_driver: !!trip.driver_id,
-      message: `The trip is ${STATUS_TEXT[status] ?? status}.`,
+      message: `The trip is ${STATUS_TEXT[status] ?? status}${status === "scheduled" && pickupTime ? `, for ${pickupTime}` : ""}.`,
     };
   }
 
@@ -312,7 +370,7 @@ export function createHandlers({ firebase, geocode }) {
 
     const parts = [];
     if (edits.destinations) parts.push(`pickup ${pickupAddress}, drop-off ${dropoffAddress}`);
-    if (when) parts.push(`pickup time ${when}`);
+    if (when) parts.push(`pickup time ${speakTime(when, timeZone)}`);
     return {
       trip_id: t.tripId,
       status: result?.status ?? status,
