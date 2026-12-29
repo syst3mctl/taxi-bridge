@@ -169,6 +169,49 @@ test("a claim of a booking that did not happen is not sent", async () => {
   assert.equal(await s.say("taxi from 5 Main St Monroe"), "What is the drop-off address?");
 });
 
+test("an offer the model writes itself is never sent; the real one is, and OK works", async () => {
+  const fake = "Your ride after the change:\nTime: Wednesday, January 2 at 11:30 AM\nReply OK to change it.";
+  const s = setup();
+  s.fb.trips.t1 = { status: "scheduled", scheduled_date: "2030-01-02T15:00:00.000Z", client_phone_e164: PHONE, pickup: { address: "A", lat: 1, lng: 1 }, drops: [] };
+  s.chat.flows.push("change", "change");
+  // first turn: the model copies an offer, is corrected, then calls the tool
+  s.chat.turns.push(fake, ["prepare_change", { new_pickup_time: "2030-01-02T11:30" }]);
+  const r = await s.simulate({ from: PHONE, text: "change my pickup time to 11:30 AM" });
+  assert.match(r.reply, /11:30 AM\nReply OK to change it\.$/);
+  assert.equal(r.offer.action, "change");
+  assert.equal(await s.say("OK"), "Your ride is updated.");
+  assert.equal(s.fb.count("adminEditTrip"), 1);
+
+  // the model insists: the customer is told that nothing changed
+  s.chat.turns.push(fake, fake);
+  const stuck = await s.simulate({ from: PHONE, text: "change my pickup time to noon" });
+  assert.match(stuck.reply, /Your ride is not changed\..*\(845\) 843-5555/);
+  assert.equal(stuck.offer, null);
+});
+
+for (const [flow, text] of [["book", "Taxi to JFK, $50. Shall I book it?"], ["cancel", "Do you want me to cancel it?"], ["cancel", 'Reply with "yes" to cancel.'], ["other", "Reply OK to book it."]]) {
+  test(`no model-written offer in ${flow}: ${text}`, async () => {
+    const s = setup();
+    s.chat.flows.push(flow);
+    s.chat.turns.push(text, text);
+    assert.match(await s.say("hm"), /^Sorry, I did not get that\./);
+  });
+}
+
+test("the model sees earlier offers as tool calls, not as text to copy", async () => {
+  const s = setup();
+  s.chat.flows.push("book", "book", "other");
+  s.chat.turns.push(BOOK, "Which city?", "Hello.");
+  await s.say("taxi 5 Main St Monroe to JFK");
+  await s.say("make it to the mall");
+  const sent = s.chat.seen.at(-1).messages;
+  assert.equal(sent[2].tool_calls[0].function.name, "prepare_booking");
+  assert.deepEqual(JSON.parse(sent[2].tool_calls[0].function.arguments), BOOK[1]);
+  assert.equal(sent[3].tool_call_id, sent[2].tool_calls[0].id);
+  await s.say("hello"); // no tools in this flow: the offer is left out
+  assert.ok(s.chat.seen.at(-1).messages.every((m) => m.role !== "tool" && !(m.role === "assistant" && /Reply OK/.test(m.content))));
+});
+
 test("a name or note copied from the whole text is dropped, a real one is kept", async () => {
   const text = "I need a taxi from 5 Main St, Monroe to JFK, my name is Dana Levi, I have two suitcases";
   const run = async (extra) => {

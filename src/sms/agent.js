@@ -21,6 +21,12 @@ const PREPARE = {
   prepare_change: { action: "change", handler: "changeTrip", fields: ["trip_id", "new_pickup_address", "new_dropoff_address", "new_pickup_time"] },
   prepare_cancel: { action: "cancel", handler: "cancelTrip", fields: ["trip_id"] },
 };
+const FALLBACK = {
+  book: "Nothing is booked yet. Please text the pickup and drop-off address with the city.",
+  change: 'Your ride is not changed. Please text what to change, for example "change my pickup time to 5 PM".',
+  cancel: 'Your ride is not canceled. To cancel it, please text "cancel my ride".',
+  other: "Do you want to book, change, cancel or check a ride?",
+};
 const HANDLER = { book: "createTrip", change: "changeTrip", cancel: "cancelTrip" };
 
 // The model claiming a result that only code may announce.
@@ -29,6 +35,9 @@ const CLAIM = {
   change: /\b(changed|updated|moved)\b/i,
   cancel: /\bcancell?ed\b/i,
 };
+// The model writing an offer itself. Nothing is stored behind it, so the
+// customer's "OK" would do nothing.
+const OFFER = /\breply\s+(with\s+)?["']?(ok|okay|yes|y)\b|\b(shall|should) (i|we) (book|change|update|cancel)\b|\b(want|like) (me|us) to (book|change|update|cancel)\b|\bconfirm\b[^.?!]*\b(booking|ride|change|cancell?ation)\b/i;
 const NEGATED = /\b(not|nothing|no|yet|never|once|if|want|would)\b|n't/i;
 
 // The model sometimes fills an optional field with the customer's whole text.
@@ -40,6 +49,22 @@ function dropCopiedText(args, history) {
   if (name && (/\d/.test(name) || name.split(" ").length > 4 || said.includes(name) && name.split(" ").length > 2 || !said.some((t) => t.includes(name)))) delete args.customer_name;
   const notes = args.notes && norm(args.notes);
   if (notes && [args.pickup_address, args.dropoff_address].some((a) => a && notes.includes(norm(a)))) delete args.notes;
+}
+
+// What the model sees of the conversation. An offer is shown as the tool call
+// that made it: shown as text, the model copies the text next time instead of
+// calling the tool.
+function forModel(history, withTools) {
+  return history.flatMap((m, i) => {
+    if (m.role === "user" || !OFFER.test(m.content)) return [{ role: m.role, content: m.content }];
+    if (!m.offer || !withTools) return [];
+    const id = `offer_${i}`;
+    const name = Object.keys(PREPARE).find((k) => PREPARE[k].action === m.offer.action);
+    return [
+      { role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name, arguments: JSON.stringify(m.offer.args) } }] },
+      { role: "tool", tool_call_id: id, content: JSON.stringify({ ok: true, sent_to_customer: m.content }) },
+    ];
+  });
 }
 
 const shortAddress = (a) => String(a ?? "").replace(/, USA$/, "");
@@ -152,7 +177,8 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
     session.history = session.history.slice(-HISTORY);
     const finish = (reply) => {
       const out = smsText(reply);
-      session.history.push({ role: "assistant", content: out });
+      const made = session.offer;
+      session.history.push({ role: "assistant", content: out, ...(made && { offer: { action: made.action, args: made.args } }) });
       session.updatedAt = t;
       return out;
     };
@@ -184,6 +210,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
 
     const rides = await listRides(phone);
     if (flow === "status") return statusText(rides);
+    const tools = toolsFor(flow, canConfirm);
     const messages = [
       {
         role: "system",
@@ -194,21 +221,21 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
           offer: offer?.text,
         }),
       },
-      ...session.history,
+      ...forModel(session.history, tools.length > 0),
     ];
     if (problem) messages.push({ role: "user", content: `[system note, not from the customer] The customer agreed, but it was not done: ${problem} Explain this in simple words and ask for what is needed.` });
 
     let corrected = false;
     let alreadyBooked = false;
     for (let i = 0; i < MAX_MODEL_CALLS; i++) {
-      const out = await chat({ messages, tools: toolsFor(flow, canConfirm) });
+      const out = await chat({ messages, tools });
       const call = out.toolCalls[0];
       if (!call) {
         const claims = !alreadyBooked && CLAIM[flow] && out.text.split(/(?<=[.!?])\s+/).some((x) => CLAIM[flow].test(x) && !NEGATED.test(x));
-        if (out.text && !claims) return out.text;
+        if (out.text && !claims && !OFFER.test(out.text)) return out.text;
         if (corrected) break;
         corrected = true;
-        messages.push({ role: "user", content: "[system note, not from the customer] Nothing has been booked, changed or canceled. Use your tool if you have the details, or ask the customer for what is missing." });
+        messages.push({ role: "user", content: "[system note, not from the customer] That text was not sent. Nothing has been booked, changed or canceled, and only your tool can show the customer an offer. Call the tool now if you have the details, or ask the customer for what is missing." });
         continue;
       }
 
@@ -233,7 +260,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
       messages.push({ role: "assistant", content: out.text || null, tool_calls: [call] });
       messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
     }
-    return `Sorry, I did not get that. Please text the pickup and drop-off address with the city, or call ${helpPhone}.`;
+    return `Sorry, I did not get that. ${FALLBACK[flow]} Or call ${helpPhone}.`;
   }
 
   async function prepare({ action, handler, fields }, call, phone, history) {
