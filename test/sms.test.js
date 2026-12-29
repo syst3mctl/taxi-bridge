@@ -169,6 +169,21 @@ test("a claim of a booking that did not happen is not sent", async () => {
   assert.equal(await s.say("taxi from 5 Main St Monroe"), "What is the drop-off address?");
 });
 
+test("a name or note copied from the whole text is dropped, a real one is kept", async () => {
+  const text = "I need a taxi from 5 Main St, Monroe to JFK, my name is Dana Levi, I have two suitcases";
+  const run = async (extra) => {
+    const s = setup();
+    s.chat.flows.push("book");
+    s.chat.turns.push(["prepare_booking", { ...BOOK[1], ...extra }]);
+    await s.say(text);
+    await s.say("ok");
+    return s.fb.trips.t1.notes;
+  };
+  assert.equal(await run({ customer_name: text, notes: text }), "Booked by AI text agent.");
+  assert.equal(await run({ customer_name: "John Smith" }), "Booked by AI text agent.");
+  assert.equal(await run({ customer_name: "Dana Levi", notes: "two suitcases" }), "Booked by AI text agent. Name: Dana Levi. two suitcases");
+});
+
 test("an unknown address goes back to the model", async () => {
   const s = setup();
   s.chat.flows.push("book");

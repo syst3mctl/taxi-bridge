@@ -31,6 +31,17 @@ const CLAIM = {
 };
 const NEGATED = /\b(not|nothing|no|yet|never|once|if|want|would)\b|n't/i;
 
+// The model sometimes fills an optional field with the customer's whole text.
+// Neither field is worth a wrong note on the trip, so a doubtful one is dropped.
+function dropCopiedText(args, history) {
+  const norm = (v) => v.toLowerCase().replace(/\s+/g, " ").trim();
+  const said = history.filter((m) => m.role === "user").map((m) => norm(m.content));
+  const name = args.customer_name && norm(args.customer_name);
+  if (name && (/\d/.test(name) || name.split(" ").length > 4 || said.includes(name) && name.split(" ").length > 2 || !said.some((t) => t.includes(name)))) delete args.customer_name;
+  const notes = args.notes && norm(args.notes);
+  if (notes && [args.pickup_address, args.dropoff_address].some((a) => a && notes.includes(norm(a)))) delete args.notes;
+}
+
 const shortAddress = (a) => String(a ?? "").replace(/, USA$/, "");
 const money = (n) => `$${Number(n).toFixed(2)}`;
 
@@ -195,7 +206,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
         if (r.reply) return r.reply;
         result = { ok: false, message: r.problem };
       } else if (PREPARE[name]?.action === flow) {
-        const p = await prepare(PREPARE[name], call, phone);
+        const p = await prepare(PREPARE[name], call, phone, session.history);
         if (p.offer) {
           session.offer = { ...p.offer, at: t };
           return p.offer.text;
@@ -211,7 +222,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
     return `Sorry, I did not get that. Please text the pickup and drop-off address with the city, or call ${helpPhone}.`;
   }
 
-  async function prepare({ action, handler, fields }, call, phone) {
+  async function prepare({ action, handler, fields }, call, phone, history) {
     let given;
     try {
       given = JSON.parse(call.function.arguments || "{}") ?? {};
@@ -220,6 +231,7 @@ export function createAgent({ handlers, chat, timeZone, brand, helpPhone, now = 
     }
     const args = {};
     for (const f of fields) if (typeof given[f] === "string" && given[f].trim()) args[f] = given[f].trim();
+    dropCopiedText(args, history);
     try {
       const p = await handlers[handler]({ ...args, customer_phone: phone, channel: "sms", dry_run: true });
       if (!p.dry_run) return { result: { ok: true, ...p } }; // several rides, or already booked

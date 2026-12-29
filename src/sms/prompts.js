@@ -20,8 +20,8 @@ export const TOOLS = {
     pickup_address: s("Pickup: street and number or a place name, plus city, as the customer wrote it."),
     dropoff_address: s("Drop-off: street and number or a place name, plus city. Leave it out only if the customer said they do not know it yet."),
     pickup_time: s(PICKUP_TIME),
-    customer_name: s("The customer's name, if they gave it."),
-    notes: s("Anything the driver should know, if the customer said it."),
+    customer_name: s("The customer's own name, one to three words. Leave it out unless they wrote their name."),
+    notes: s("Only an extra request for the driver, such as luggage or a child seat. Never addresses, times or the whole message. Usually left out."),
   }, ["pickup_address"])],
   change: [fn("prepare_change", "Check a change to a booked ride and show it to the customer. Changes nothing yet. Send only the fields that change.", {
     trip_id: s(TRIP_ID),
